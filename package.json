@@ -1,0 +1,19 @@
+{
+  "name": "cyctf-docs",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "docs:dev": "vitepress dev",
+    "docs:check": "node scripts/check.mjs",
+    "docs:build": "vitepress build && node scripts/check.mjs --built",
+    "docs:preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "mermaid": "^11.12.0",
+    "vitepress": "1.6.4",
+    "vue": "^3.5.13"
+  }
+}

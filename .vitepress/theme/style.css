@@ -1,0 +1,86 @@
+:root {
+  --vp-font-family-base: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --vp-c-brand-1: #07695f;
+  --vp-c-brand-2: #087e71;
+  --vp-c-brand-3: #07695f;
+  --vp-c-brand-soft: rgb(13 152 126 / 11%);
+  --vp-c-tip-1: var(--vp-c-brand-1);
+  --vp-c-tip-soft: var(--vp-c-brand-soft);
+  --vp-home-hero-name-color: var(--vp-c-brand-1);
+  --vp-home-hero-image-background-image: radial-gradient(#79e5cb70, transparent 68%);
+  --vp-home-hero-image-filter: blur(32px);
+  --vp-c-bg-soft: #f5f8f8;
+}
+
+.dark {
+  --vp-c-brand-1: #83e5c8;
+  --vp-c-brand-2: #22a28b;
+  --vp-c-brand-3: #0b7869;
+  --vp-c-bg-soft: #1d262b;
+  --vp-home-hero-image-background-image: radial-gradient(#0c605754, transparent 72%);
+}
+
+.VPHome .VPHero .text {
+  font-size: clamp(1.65rem, 3.3vw, 2.8rem);
+  line-height: 1.28;
+  letter-spacing: -.025em;
+  margin-top: .25em;
+}
+
+.VPHome .VPHero .tagline {
+  max-width: 27em;
+  font-size: clamp(1rem, 1.45vw, 1.2rem);
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+
+.VPHome .VPFeature {
+  background: var(--vp-c-bg);
+  border-color: var(--vp-c-divider);
+}
+
+.VPHome .VPFeature .title::before {
+  display: inline-block;
+  content: "";
+  width: .65em;
+  height: .65em;
+  margin-right: .65em;
+  border-radius: 50% 50% 50% 2px;
+  background: var(--vp-c-brand-1);
+}
+
+.VPHome .item:nth-child(3n) .title::before { background: #efa34d; }
+.vp-doc :is(h2, h3) { letter-spacing: 0; }
+.vp-doc th { white-space: nowrap; }
+.vp-doc td { vertical-align: top; overflow-wrap: anywhere; }
+.vp-doc td code { overflow-wrap: anywhere; }
+.vp-doc tr:has(> td:nth-child(5)) > td:first-child { min-width: 9em; }
+.vp-doc tr:has(> td:nth-child(5)) > td:nth-child(4) { min-width: 8em; }
+.vp-doc tr > td:nth-child(5) { min-width: 12em; }
+
+.architecture {
+  margin: 24px 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+}
+
+.architecture svg {
+  display: block;
+  margin: auto;
+  min-width: 530px;
+  height: auto;
+}
+
+@media (min-width: 960px) {
+  .VPHome .VPHero .image-src {
+    max-width: 460px;
+    max-height: 360px;
+    width: 96%;
+  }
+}
+
+@media (max-width: 959px) {
+  .VPHome .VPHero .tagline { margin-inline: auto; }
+}

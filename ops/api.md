@@ -1,0 +1,66 @@
+# API 与命令行
+
+主站的接口前缀为 `/api/v1`。网页和 API 使用同一来源。先读取平台信息与当前会话，再按赛事、角色和操作范围调用接口。服务端会在每次请求时重新检查权限。
+
+## 阅读 OpenAPI 3.1 契约
+
+平台源码仓库中的 `docs/openapi.json` 是机器可读契约，`docs/api.html` 是可在本地打开的交互式索引，`docs/api.md` 解释业务流程。索引支持按方法、路径、权限和模块筛选，不会向服务发送请求。
+
+| 位置 | 阅读重点 |
+| --- | --- |
+| `paths` | 方法、完整路径、参数、请求体和各状态码的响应格式 |
+| `components.schemas` | 字段类型、枚举、必填项、引用关系及可空性 |
+| `x-action`、`x-access`、`x-guards` | 操作名、授权范围与额外检查 |
+| `x-view`、`x-private` | 响应视图及需要从日志中排除的敏感字段 |
+
+本机演练可以先用[快速部署](../guide/quick-start.md)中的证书检查 `GET /api/v1/platform`。正式业务请求不可使用演示账号或关闭证书校验。
+
+## 提交与回执
+
+以下路径相对于 `/api/v1`，花括号表示需要替换的路径参数。
+
+| 请求 | 用途 |
+| --- | --- |
+| `GET /contests` | 查看当前用户可见的比赛 |
+| `GET /sessions/current` | 获取会话、权限和服务器时间 |
+| `GET /contests/{contest}/workbench` | 读取赛程、参赛单位、设备状态和题目快照 |
+| `POST /contests/{contest}/problems/{problem}/submissions` | 提交当前展示版本的答案 |
+| `GET /contests/{contest}/receipts/{request}` | 通过本人原请求号查询是否已经受理 |
+| `GET /contests/{contest}/events` | 订阅 SSE 事件提示，按授权重新获取业务快照 |
+
+- 写入使用同源 `Origin`。有会话时同时发送 `X-CSRF-Token`。会话改变后重新读取。
+- 每次写入使用独立 `Idempotency-Key`，长度为 12 至 128 个 ASCII 字母、数字、短横线或下划线。超时后先查询回执，同一业务重试沿用原号和原内容。
+- 标记 `version` 的操作用 `If-Match` 携带当前对象的版本。标记 `step` 的操作需要与会话、路径、版本和内容绑定的 `X-Confirmation`。
+- 正式序号 `sequence` 是十进制字符串，按大整数比较。`pending` 或 `held` 表示尚未完成判定。仅验证的请求不取新序号。
+- SSE 的 `refresh` 提示重新获取快照，`revoked` 表示应清除旧授权状态。事件数量不能用来计算得分。
+
+## 核心命令
+
+源码构建后从平台源码仓库根目录使用 `bin/core`。根目录核心镜像的入口为 `/core`。配置选择和数据库角色见[配置参考](../config/config-json.md)。
+
+| 子命令 | 使用场景 |
+| --- | --- |
+| `version` | 查看当前核心程序信息 |
+| `openapi`、`forms` | 向标准输出生成 API 契约或管理表单，不连接数据库 |
+| `arena-plan` | 从标准输入读取非秘密靶机清单，输出资源声明 |
+| `migrate` | 使用结构账号核对并执行数据库迁移 |
+| `serve` | 启动可信核心。正式服务同一时间只能有一个写者 |
+| `probe` | 根据监听端口检查本机 `/healthz`，成功退出码为 0 |
+| `verify-files` | 核对数据库登记的材料与文件内容 |
+| `bootstrap`、`recover` | 分别用于空库首次管理员初始化和受控的管理员恢复 |
+| `demo`、`mailbox` | 在本机合成环境建立演示赛或读取模拟邮箱 |
+| `rotate-contest-key`、`rotate-mail-key` | 使用受保护的操作文件维护赛事写入密钥或平台邮件密钥 |
+
+`bootstrap`、`recover`、`mailbox` 和两条密钥维护命令需要额外传入一个受保护的操作文件路径。文件由执行用户持有，权限为 `0400`，只允许一个 JSON 对象。不要将口令、确认材料或邮件内容直接放到命令行。
+
+## 核对生成结果
+
+在平台源码仓库根目录执行。`cmp` 成功时不打印差异，命令不会覆盖已有契约。
+
+```bash
+go run ./cmd/core openapi | cmp - docs/openapi.json
+go run ./cmd/core forms | cmp - web/src/forms.json
+python3 -IB -Werror scripts/api_reference.py --check
+```
+
+接口发生变化时，同步核对操作清单、请求类型、前端表单和成功响应，确保文档与服务端的实际返回一致。

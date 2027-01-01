@@ -1,0 +1,107 @@
+# 快速部署
+
+只用一个 `docker-compose.yml` 在 Linux amd64 主机启动站点。请先安装 Docker Engine 与 Compose v2，并确认已登录腾讯云 CCR、可以拉取项目的私有镜像。
+
+## 1. 下载编排文件
+
+从已获授权的平台源码仓库根目录下载 `docker-compose.yml`，或向部署负责人索取该文件，放入一个独立的空目录。使用固定版本的镜像时，请选择对应标签或提交中的编排文件。
+
+无需克隆仓库、编写 `.env`、复制 `config.json` 或设置文件属主。已有旧库的站点请保留原编排、数据和密钥，空目录启动不会自动迁移旧版宿主机数据。
+
+## 2. 启动服务
+
+在编排文件所在目录执行以下命令。
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+首次启动自动生成[随机口令、KEK 和回环证书](../config/secrets-and-tls.md#exercise-files)，创建 PostgreSQL 角色并导入空库结构。`docker compose ps` 中三个服务都应显示 `healthy`。
+
+| 服务 | 镜像 | 就绪条件 |
+| --- | --- | --- |
+| `db` | `ccr.ccs.tencentyun.com/xiaoyuyc/cyctf:db` | PostgreSQL 17 开放容器内 TCP 连接，运行账号能读取平台表 |
+| `core` | `ccr.ccs.tencentyun.com/xiaoyuyc/cyctf:latest` | 等待数据库健康，再校验结构、权限与密钥，`/core probe` 成功 |
+| `edge` | `ccr.ccs.tencentyun.com/xiaoyuyc/cyctf:edge` | 等待核心健康，通过 Nginx `/ready` 检查 |
+
+精简数据库使用 PostgreSQL 17，保留完整 ICU 数据并关闭 LLVM JIT，减小首次拉取量。正式部署的数据库镜像不受影响。
+
+只有入口向宿主机发布端口。默认访问 `https://127.0.0.1:8443`，使用本机测试邮箱和默认数据库 `tide_exercise`，未配置靶机时只能运行无环境题。浏览器需信任该环境的自签证书。远程主机上的演练可使用受控的本地端口转发。
+
+## 3. 验证 HTTPS
+
+以下命令只读取公开证书，并用它验证入口。期望接口返回 HTTP 200，匿名请求的响应包含 `name`、`version` 和 `serverTime`。
+
+```bash
+docker compose exec -T edge cat /run/tide/tls.crt |
+  curl -fsS --noproxy '*' --cacert /dev/stdin https://127.0.0.1:8443/api/v1/platform
+```
+
+## 自定义站点
+
+不提供 `.env` 时使用上述默认值。需要改动时，可以将源码中的 `.env.example` 复制为 `.env`，也可以在编排目录直接新建 `.env`。例如在全新的空卷中使用域名和自选库名。
+
+```dotenv
+TIDE_BIND_HOST=127.0.0.1
+TIDE_HTTPS_PORT=9443
+TIDE_ORIGIN=https://ctf.example.org:9443
+PGDATABASE=contest
+```
+
+将示例域名改成实际域名或 IP。只需修改来源时可单独设置 `TIDE_ORIGIN`。远程直接访问还需将 `TIDE_BIND_HOST` 设为相应网卡地址并限制防火墙入口。反向代理转发到回环端口时可保持默认绑定，透传 TLS 与 Host。外部 HTTPS 默认端口可省略。仅在可信的本地调试中使用 HTTP，此时浏览器不会设置 Secure Cookie。
+
+首次建库后请勿随意更改 `PGDATABASE`。变更来源后按下文重建服务，入口会读取新主机名和协议。用新地址校验证书。公开服务应事先配置[可信证书](../config/secrets-and-tls.md)和访问控制。自定义配置与变量优先级见[配置参考](../config/config-json.md)。
+
+## 4. 可选的演示赛
+
+仅在回环来源、没有挂载真实 SMTP 或靶机配置的空库中执行一次。
+
+```bash
+docker compose exec -T core /core demo
+```
+
+合成账号保存在 `state` 卷的 `/var/lib/tide/demo.json`。请在私有环境使用，不要将内容发到共享终端或提交至仓库。需要直接在宿主机上调试时，可选择[本地开发流程](./local-dev.md)。
+
+## 停止与重建
+
+保持项目名和编排目录一致，以下命令会复用已有命名卷及其数据。
+
+```bash
+docker compose down
+docker compose up -d
+```
+
+::: warning 请保留命名卷
+`docker compose down -v` 会删除数据库、核心密钥、证书、运行状态与附件。目录改名或改变 `COMPOSE_PROJECT_NAME` 可能选中全新的卷。已有数据看似消失时，先核对原项目名，不要删除旧卷。
+:::
+
+| 现象 | 处理方式 |
+| --- | --- |
+| 拉取失败 | 核对 CCR 登录状态、镜像读取权限和网络连通性 |
+| 数据库无法就绪 | 查看 `docker compose logs --tail=30 db`。若提示卷不匹配，请恢复同一环境的原卷，不要重新生成 KEK |
+| 核心无法就绪 | 查看 `docker compose logs --tail=30 core`，检查镜像版本是否配套、自定义配置是否可读、数据库名与角色是否正确、KEK 是否只读挂载 |
+| 入口打不开 | 确认宿主机端口空闲、访问地址与映射端口一致，并使用当前入口的证书 |
+
+正式比赛请使用[生产部署](../ops/production.md)和独立的正式凭据。不得将演练入口直接暴露到公网。
+
+## 维护者构建与发布
+
+::: details 可选：从源码构建镜像
+在平台源码仓库根目录执行下列命令。使用本地构建结果时直接运行 `docker compose up -d`，避免拉取远端同名镜像覆盖本地版本。
+
+```bash
+docker build -t ccr.ccs.tencentyun.com/xiaoyuyc/cyctf:latest .
+docker build --target edge -t ccr.ccs.tencentyun.com/xiaoyuyc/cyctf:edge .
+docker build --target db -t ccr.ccs.tencentyun.com/xiaoyuyc/cyctf:db .
+```
+:::
+
+### GitHub Actions 自动构建并推送镜像至腾讯云 CCR
+
+平台源码仓库的维护者可在 **Settings → Secrets and variables → Actions → Secrets** 设置 `CCR_USERNAME` 和 `CCR_PASSWORD`，使用对目标私有仓库有推送权限的 CCR 登录账号和密码。工作流默认并行构建 `linux/amd64` 的核心、入口和数据库镜像。
+
+- **自动发布**　推送 `v*` 标签。例如 `v1.0.0` 生成 `v1.0.0`、`edge-v1.0.0`、`db-v1.0.0`，并更新默认标签 `latest`、`edge`、`db`。含短横线的预发布标签不更新默认标签。
+- **手动发布**　在 **Actions → 发布镜像至腾讯云 CCR → Run workflow** 选择版本。`push_latest` 默认开启。若只想试用新构建，可关闭它并填写 `custom_tag`。
+
+完整发布保留 `sha-<提交前7位>`、`edge-sha-<提交前7位>` 和 `db-sha-<提交前7位>`。更新默认标签时，工作流还会验证空库初始化和保留数据重启。若通过仓库变量 `CCR_REGISTRY`、`CCR_NAMESPACE` 或 `CCR_REPO` 更改了发布地址，请同步调整 Compose 的镜像引用。

@@ -1,0 +1,10 @@
+node_modules/
+.vitepress/cache/
+.vitepress/dist/
+.vitepress/.temp/
+.env*
+.npmrc
+*.log
+*.pem
+*.key
+.DS_Store
