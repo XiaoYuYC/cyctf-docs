@@ -10,6 +10,10 @@
 
 ## 2. 启动服务
 
+::: warning 启动或升级前先检查防火墙
+Docker 默认在宿主机所有网络接口发布入口端口。即使使用默认的回环访问地址，也要通过防火墙或云安全组限制访问来源。公网部署还需配置[可信 TLS 证书](../config/secrets-and-tls.md)。
+:::
+
 在编排文件所在目录执行以下命令。
 
 ```bash
@@ -40,18 +44,19 @@ docker compose exec -T edge cat /run/tide/tls.crt |
 
 ## 自定义站点
 
-站点来源 `TIDE_ORIGIN` 和库名 `PGDATABASE` 只通过 `.env` 或环境变量设置。使用默认值时无需准备任何配置文件。需要改动时，可以将源码中的 `.env.example` 复制为 `.env`，也可以在编排目录直接新建 `.env`。例如，新站点可在首次启动前配置域名和库名。
+自定义访问地址只需设置 `TIDE_HTTPS_PORT` 和 `TIDE_ORIGIN`。如需自选库名，在首次建库前设置 `PGDATABASE`。可直接设置环境变量，或将 `.env.example` 复制为编排目录下的 `.env` 并按需修改。以下示例使用域名和自定义端口。
 
 ```dotenv
-TIDE_BIND_HOST=127.0.0.1
 TIDE_HTTPS_PORT=9443
 TIDE_ORIGIN=https://ctf.example.org:9443
 PGDATABASE=contest
 ```
 
-将示例域名改成实际域名或 IP。只需修改来源时可单独设置 `TIDE_ORIGIN`。远程直接访问还需将 `TIDE_BIND_HOST` 设为相应网卡地址并限制防火墙入口。反向代理转发到回环端口时可保持默认绑定，透传 TLS 与 Host。外部 HTTPS 默认端口可省略。仅在可信的本地调试中使用 HTTP，此时浏览器不会设置 Secure Cookie。
+`TIDE_HTTPS_PORT` 将宿主机端口映射到容器的 `8443`。`TIDE_ORIGIN` 填浏览器实际访问的来源，含协议、域名或 IP 及非默认端口，不带路径或尾斜杠。留空时默认使用 `https://127.0.0.1` 加映射端口。
 
-首次建库后请沿用原 `PGDATABASE`。变更来源后按下文重建服务，入口会读取新主机名和协议。用新地址校验证书。公开服务应事先配置[可信证书](../config/secrets-and-tls.md)和访问控制。
+若反向代理使用标准 HTTPS 端口 `443`，来源可填 `https://ctf.example.org`。仅允许代理访问后端发布的端口。仅在可信的本地调试中使用 HTTP，此时浏览器不会设置 Secure Cookie。
+
+首次建库后请沿用原 `PGDATABASE`。变更来源或端口后，按下文重建服务并用新地址校验证书。
 
 镜像内置的 `config.json` 为 `{}`。如已挂载自定义文件，升级前请移除其中的站点来源和库名，否则核心会拒绝启动。其余 16 个可选字段见[配置参考](../config/config-json.md)。
 

@@ -121,13 +121,16 @@
 
 ## Compose 宿主机参数
 
-只下载 `docker-compose.yml` 即可启动。Compose 自动创建[五个数据目录](./secrets-and-tls.md#exercise-files)，将站点来源和库名同时传给数据库入口和核心。下表的参数未设置或留空时，根目录 Compose 会提供默认值。
+自定义访问地址只需设置 `TIDE_ORIGIN` 和 `TIDE_HTTPS_PORT`。Compose 自动创建[五个数据目录](./secrets-and-tls.md#exercise-files)，将站点来源和库名同时传给数据库入口和核心。下表的参数未设置或留空时，根目录 Compose 会提供默认值。
+
+::: warning 端口访问范围
+Docker 默认在宿主机所有网络接口发布入口端口。`TIDE_ORIGIN` 用于标识浏览器访问来源，填写回环地址也不会限制端口访问。启动前请配置防火墙或云安全组，公网部署需使用[可信 TLS 证书](./secrets-and-tls.md)。
+:::
 
 | 变量 | 是否必填 | 默认值 | 作用 |
 | --- | --- | --- | --- |
 | `COMPOSE_PROJECT_NAME` | 可选 | 部署目录名 | 标识 Compose 项目，修改它不会改变 `./data/` 的位置 |
-| `TIDE_BIND_HOST` | 可选 | `127.0.0.1` | 端口绑定的宿主机地址。仅在需要时开放指定接口 |
-| `TIDE_HTTPS_PORT` | 可选 | `8443` | 发布到宿主机的端口，容器内始终为 `8443` |
+| `TIDE_HTTPS_PORT` | 可选 | `8443` | 宿主机发布的端口，映射到 `edge` 容器的 `8443` |
 | `TIDE_ORIGIN` | 可选 | `https://127.0.0.1:8443` | 浏览器实际来源，默认随映射端口变化。使用 `http://` 或 `https://`、域名或 IP 及可选端口。IPv6 加方括号。禁止路径、尾斜杠、查询参数和用户信息。仅 HTTPS 启用 Secure Cookie |
 | `PGDATABASE` | 可选 | `tide_exercise` | 新建库名。与 `./data/db` 中已创建的库保持一致，修改此值不会重命名库 |
 

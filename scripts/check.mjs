@@ -81,9 +81,14 @@ const hostVariables = tableRows('| 变量 | 是否必填 | 默认值 | 作用 |'
   assert.ok(row, `Compose 宿主机参数应标为可选 ${line}`)
   return row[1]
 })
-assert.deepEqual(hostVariables.sort(), [
-  'COMPOSE_PROJECT_NAME', 'PGDATABASE', 'TIDE_BIND_HOST', 'TIDE_HTTPS_PORT', 'TIDE_ORIGIN'
-], 'Compose 宿主机参数缺失、重复或多余')
+const siteVariables = ['PGDATABASE', 'TIDE_HTTPS_PORT', 'TIDE_ORIGIN']
+assert.deepEqual(hostVariables.sort(), ['COMPOSE_PROJECT_NAME', ...siteVariables],
+  'Compose 宿主机参数缺失、重复或多余')
+const quickStart = read('guide/quick-start.md')
+const envBlock = quickStart.match(/^```dotenv\n([\s\S]*?)\n```$/m)
+assert.ok(envBlock, '快速部署页缺少 .env 示例')
+const envNames = [...envBlock[1].matchAll(/^([A-Z0-9_]+)=/gm)].map(match => match[1])
+assert.deepEqual(envNames.sort(), siteVariables, '快速部署页的 .env 示例与配置表不一致')
 
 // 独立构建只需要文档源码。在主仓中额外检查配置样例和服务镜像。
 const hasExample = existsSync(resolve(site, '../config.example.json'))
@@ -94,7 +99,8 @@ if (hasExample) {
 }
 if (hasExample && existsSync(resolve(site, '../docker-compose.yml'))) {
   const compose = read('../docker-compose.yml')
-  const quickStart = read('guide/quick-start.md')
+  const inputs = new Set([...compose.matchAll(/\$\{([A-Z0-9_]+):-/g)].map(match => match[1]))
+  assert.deepEqual([...inputs].sort(), siteVariables, '主仓 Compose 变量与配置表不一致')
   const services = [...compose.matchAll(/^  ([\w-]+):\s*\n    image:\s*["']?([^\s"'#]+)["']?/gm)]
   assert.equal(services.length, 3, '请核对主仓 Compose 服务与镜像声明')
   for (const [, service, image] of services) {
