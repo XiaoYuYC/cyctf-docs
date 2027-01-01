@@ -11,43 +11,64 @@
 
 <a name="exercise-files"></a>
 
-## 演练自动初始化 {#exercise-files}
+## 单文件部署的四个数据目录 {#exercise-files}
 
-[单文件部署](../guide/quick-start.md)把五个宿主机目录挂载到容器。首次启动时，`db` 入口先确认五个目录都为空，再以 root 设置权限、随机生成各角色口令、KEK 和自签证书。入口随后通过 `gosu postgres` 降权，由 PostgreSQL 用户建库建表。数据库就绪后启动核心，入口服务等待核心健康。
+[单文件部署](../guide/quick-start.md)首次启动时，`db` 入口检查四个目录均为空，设置属主和权限，生成数据库角色口令和 KEK。随后通过 `gosu postgres` 降权，由 PostgreSQL 用户初始化数据库。`core` 和 `edge` 全程以非 root 身份运行。
 
 | 宿主机目录 | 内容 | 访问边界 |
 | --- | --- | --- |
 | `./data/db` | PostgreSQL 17 数据库、角色口令及校验文件 `.materials` | 仅 `db` 挂载，顶层目录 `0:70`、`0710`，数据库进程使用 `70:70` |
 | `./data/keys` | `kek` 与 `runtime` | `65531:65532`、`0700`，核心只读挂载到 `/run/tide` |
-| `./data/tls` | `tls.crt`、`tls.key` 与 `listener.conf` | `65532:65532`、`0700`，入口只读挂载到 `/run/tide` |
 | `./data/state` | 核心运行状态 | `65531:65532`、`0700`，核心读写 `/var/lib/tide` |
 | `./data/files` | 附件 | `65531:65532`、`0710`，核心读写 `/srv/files`，入口只读挂载 |
 
-`db` 通过 `/provision/core` 和 `/provision/edge` 写入凭据，通过 `/provision/state` 和 `/provision/files` 设置状态与附件目录的权限。降权后的数据库进程无权读取这四个目录。口令和 KEK 使用 32 字节随机数，编码为 64 位十六进制。凭据文件权限为 `0400`，核心启动时独立检查 KEK 文件的属主、权限及只读挂载。
+每个口令和 KEK 由 32 字节独立随机数生成，编码为 64 位十六进制，文件权限为 `0400`。重建时复用数据库、角色口令与 KEK。若材料缺失或不匹配，请从[同一恢复点](../ops/backup-recovery.md#compose-data)恢复，切勿重置密钥。
 
-自签证书的使用者备用名称取自 `TIDE_ORIGIN`，有效期 365 天。同一主机名重建时复用有效证书。主机名改变或证书到期后，再启动数据库容器会用原私钥重签自签证书。可只读取公开证书进行验证。
+<a name="reverse-proxy"></a>
+
+## 宿主机 Nginx 终结 HTTPS {#reverse-proxy}
+
+根目录编排的 `edge` 只提供 HTTP，容器不生成、保存或加载站点证书。以下示例适用于反向代理与 Docker 在同一台宿主机的情况。
+
+在宿主机 Nginx 的 `http` 上下文加入下列站点，替换域名和两条证书路径。`.env` 中只需设置 `TIDE_ORIGIN=https://ctf.example.org`。如果修改了 `TIDE_PORT`，请同步修改 `proxy_pass` 的端口。
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name ctf.example.org;
+    ssl_certificate     /etc/letsencrypt/live/ctf.example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/ctf.example.org/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    client_max_body_size 101m;
+    access_log off;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Connection "";
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+保留浏览器的 `Host`（含非默认端口）和原始 `Origin`，不要把所有请求的 `Origin` 改成站点地址。关闭代理缓冲以便实时转发 SSE。上传上限与内层入口一致。确认域名和证书可长期提供 HTTPS 后再启用 HSTS。用 `nginx -t` 检查配置，成功后再重载 Nginx。
+
+宿主机到 `edge` 使用 HTTP，勿将回源端口开放给公网。Docker 默认在所有接口发布端口，请通过云安全组或适用于 Docker 转发流量的防火墙规则限制来源。外层代理负责证书续期和 HSTS，核心按 `TIDE_ORIGIN` 校验请求来源、设置 Secure Cookie 并生成 HTTPS 邮件链接。
+
+代理启动后分别检查回源和对外入口。两次请求均应返回 HTTP 200，公网检查使用系统信任的证书链。
 
 ```bash
-docker compose exec -T edge cat /run/tide/tls.crt |
-  curl -fsS --noproxy '*' --cacert /dev/stdin https://127.0.0.1:8443/api/v1/platform
+curl -fsS --noproxy '*' -H 'Host: ctf.example.org' -H 'Origin: https://ctf.example.org' \
+  http://127.0.0.1:8080/api/v1/platform
+curl -fsS https://ctf.example.org/api/v1/platform
 ```
 
-::: warning 保留完整的 ./data/
-`docker compose down` 会保留这五个目录。请勿单独替换密钥、删除目录或递归修改属主。重启时如果凭据校验失败或状态、附件目录权限不符，数据库入口会停止。请核对挂载位置并从[同一份备份](../ops/backup-recovery.md#compose-data)恢复。
-:::
-
-## 站点证书
-
-根目录入口在容器内监听 `8443`。HTTPS 来源使用 TLS 1.3。`db` 根据 `TIDE_ORIGIN` 生成入口的 `listener.conf`。使用可信 CA 签发的证书时，保留 `./data/tls:/run/tide:ro`，只给 `edge.volumes` 增加两个只读文件挂载。私钥仅供入口用户读取。不要把外部证书写回自动管理的 `./data/tls`。
-
-```yaml
-- /etc/cyctf/tls/fullchain.pem:/run/tide/tls.crt:ro
-- /etc/cyctf/tls/privkey.pem:/run/tide/tls.key:ro
-```
-
-更新证书后重建入口，验证浏览器使用的域名、证书链和过期时间。根据实际出口设置 `budget.conf`，保留内部下载路径、安全响应头和回环健康检查。
-
-通过 `.env` 或环境变量将 `TIDE_ORIGIN` 设为浏览器实际访问的来源，含非默认端口。核对其中的主机名与证书、SNI 和 Nginx 的 `server_name` 一致。靶机 HTTP 入口使用单独的通配证书。例如 `*.example.invalid` 不能覆盖 `task.lab.example.invalid` 这样的多级名称，应为对应的 `*.lab.example.invalid` 配置证书。
+靶机 HTTP 入口使用单独的通配证书。例如 `*.example.invalid` 不能覆盖 `task.lab.example.invalid` 这样的多级名称，应为对应的 `*.lab.example.invalid` 配置证书。
 
 <a name="smtp"></a>
 

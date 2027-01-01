@@ -140,12 +140,16 @@ for (const [group, types] of Object.entries(groups)) {
 }
 assert.equal(nestedCount, nestedRows.length, '嵌套字段表不完整')
 
+const defaults = { PGDATABASE: 'tide_exercise', TIDE_ORIGIN: 'http://127.0.0.1:8080', TIDE_PORT: '8080' }
 const hostVariables = tableRows('| 变量 | 是否必填 | 默认值 | 作用 |', 1).map(line => {
-  const row = line.match(/^\| `([A-Z0-9_]+)` \| 可选 \| [^|]+ \| [^|]+ \|$/)
+  const row = line.match(/^\| `([A-Z0-9_]+)` \| 可选 \| ([^|]+) \| [^|]+ \|$/)
   assert.ok(row, `Compose 宿主机参数应标为可选 ${line}`)
+  if (Object.hasOwn(defaults, row[1])) {
+    assert.equal(row[2], '`' + defaults[row[1]] + '`', `Compose 默认值不符 ${row[1]}`)
+  }
   return row[1]
 })
-const siteVariables = ['PGDATABASE', 'TIDE_HTTPS_PORT', 'TIDE_ORIGIN']
+const siteVariables = Object.keys(defaults).sort()
 assert.deepEqual(hostVariables.sort(), ['COMPOSE_PROJECT_NAME', ...siteVariables],
   'Compose 宿主机参数缺失、重复或多余')
 const quickStart = read('guide/quick-start.md')
@@ -153,6 +157,14 @@ const envBlock = quickStart.match(/^```dotenv\n([\s\S]*?)\n```$/m)
 assert.ok(envBlock, '快速部署页缺少 .env 示例')
 const envNames = [...envBlock[1].matchAll(/^([A-Z0-9_]+)=/gm)].map(match => match[1])
 assert.deepEqual(envNames.sort(), siteVariables, '快速部署页的 .env 示例与配置表不一致')
+assert.ok(quickStart.includes(defaults.TIDE_ORIGIN + '/api/v1/platform'), '快速部署页缺少默认 HTTP 健康检查')
+const proxy = read('config/secrets-and-tls.md').match(/^```nginx\n([\s\S]*?)\n```$/m)
+assert.ok(proxy, '缺少宿主机 Nginx 配置示例')
+for (const directive of ['listen 443 ssl;', 'ssl_certificate ', 'ssl_certificate_key ',
+  'add_header Strict-Transport-Security ', 'client_max_body_size 101m;',
+  `proxy_pass ${defaults.TIDE_ORIGIN};`, 'proxy_set_header Host $http_host;', 'proxy_buffering off;']) {
+  assert.ok(proxy[1].includes(directive), `反向代理示例缺少 ${directive}`)
+}
 
 // 独立构建只需要文档源码。在主仓中额外检查配置样例和服务镜像。
 const hasExample = existsSync(resolve(site, '../config.example.json'))
@@ -165,6 +177,11 @@ if (hasExample && existsSync(resolve(site, '../docker-compose.yml'))) {
   const compose = read('../docker-compose.yml')
   const inputs = new Set([...compose.matchAll(/\$\{([A-Z0-9_]+):-/g)].map(match => match[1]))
   assert.deepEqual([...inputs].sort(), siteVariables, '主仓 Compose 变量与配置表不一致')
+  assert.ok(compose.includes('"${TIDE_PORT:-8080}:8080"'), '主仓 HTTP 映射与文档不一致')
+  assert.ok(compose.includes('TIDE_ORIGIN: ${TIDE_ORIGIN:-http://127.0.0.1:${TIDE_PORT:-8080}}'),
+    '主仓来源默认值与文档不一致')
+  assert.deepEqual([...new Set([...compose.matchAll(/- \.\/data\/(\w+):/g)].map(match => match[1]))].sort(),
+    ['db', 'files', 'keys', 'state'], '主仓的持久化目录与文档不一致')
   const services = [...compose.matchAll(/^  ([\w-]+):\s*\n    image:\s*["']?([^\s"'#]+)["']?/gm)]
   assert.equal(services.length, 3, '请核对主仓 Compose 服务与镜像声明')
   for (const [, service, image] of services) {

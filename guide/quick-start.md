@@ -11,7 +11,7 @@
 ## 2. 启动服务
 
 ::: warning 启动或升级前先检查防火墙
-Docker 默认在宿主机所有网络接口发布入口端口。即使使用默认的回环访问地址，也要通过防火墙或云安全组限制访问来源。公网部署还需配置[可信 TLS 证书](../config/secrets-and-tls.md)。
+Docker 默认在宿主机所有网络接口发布入口端口。即使使用默认的回环访问地址，也要通过防火墙或云安全组限制访问来源。公网部署还需配置[外层 HTTPS 反向代理](../config/secrets-and-tls.md#reverse-proxy)。
 :::
 
 在编排文件所在目录执行以下命令。
@@ -21,7 +21,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Compose 会在编排文件旁自动创建 `./data/db`、`./data/keys`、`./data/tls`、`./data/state` 和 `./data/files`。首次启动时数据库入口设置目录权限，生成[随机口令、KEK 和回环证书](../config/secrets-and-tls.md#exercise-files)，创建 PostgreSQL 角色并导入空库结构。等待 `docker compose ps` 中三个服务均显示 `healthy`。
+Compose 会在编排文件旁自动创建 `./data/db`、`./data/keys`、`./data/state` 和 `./data/files`。首次启动时数据库入口设置目录权限，生成[随机口令和 KEK](../config/secrets-and-tls.md#exercise-files)，创建 PostgreSQL 角色并导入空库结构。等待 `docker compose ps` 中三个服务均显示 `healthy`。
 
 | 服务 | 镜像 | 就绪条件 |
 | --- | --- | --- |
@@ -31,32 +31,31 @@ Compose 会在编排文件旁自动创建 `./data/db`、`./data/keys`、`./data/
 
 精简数据库使用 PostgreSQL 17，保留完整 ICU 数据并关闭 LLVM JIT，减小首次拉取量。正式部署的数据库镜像不受影响。
 
-只有入口向宿主机发布端口。默认访问 `https://127.0.0.1:8443`，使用本机测试邮箱和默认数据库 `tide_exercise`，未配置靶机时只能运行无环境题。浏览器需信任该环境的自签证书。远程主机上的演练可使用受控的本地端口转发。
+只有 `edge` 向宿主机发布端口。默认使用本机测试邮箱和数据库 `tide_exercise`，未配置靶机时只能运行无环境题。
 
-## 3. 验证 HTTPS
+## 3. 验证 HTTP
 
-以下命令只读取公开证书，并用它验证入口。期望接口返回 HTTP 200，匿名请求的响应包含 `name`、`version` 和 `serverTime`。
+在宿主机访问 `http://127.0.0.1:8080`。以下命令应返回 HTTP 200，响应包含 `name`、`version` 和 `serverTime`。
 
 ```bash
-docker compose exec -T edge cat /run/tide/tls.crt |
-  curl -fsS --noproxy '*' --cacert /dev/stdin https://127.0.0.1:8443/api/v1/platform
+curl -fsS --noproxy '*' http://127.0.0.1:8080/api/v1/platform
 ```
 
 ## 自定义站点
 
-自定义访问地址只需设置 `TIDE_HTTPS_PORT` 和 `TIDE_ORIGIN`。如需自选库名，在首次建库前设置 `PGDATABASE`。可直接设置环境变量，或将 `.env.example` 复制为编排目录下的 `.env` 并按需修改。以下示例使用域名和自定义端口。
+公网访问请先配置[宿主机 Nginx 的 TLS、HSTS 和 SSE 转发](../config/secrets-and-tls.md#reverse-proxy)。使用默认端口和库名时，`.env` 中只需写 `TIDE_ORIGIN=https://ctf.example.org`。也可复制 `.env.example` 或设置环境变量。下面列出三项常用设置。
 
 ```dotenv
-TIDE_HTTPS_PORT=9443
-TIDE_ORIGIN=https://ctf.example.org:9443
-PGDATABASE=contest
+TIDE_PORT=8080
+TIDE_ORIGIN=https://ctf.example.org
+PGDATABASE=tide_exercise
 ```
 
-`TIDE_HTTPS_PORT` 将宿主机端口映射到容器的 `8443`。`TIDE_ORIGIN` 填浏览器实际访问的来源，含协议、域名或 IP 及非默认端口，不带路径或尾斜杠。留空时默认使用 `https://127.0.0.1` 加映射端口。
+- `TIDE_PORT` 是宿主机 HTTP 端口。`edge` 始终监听 HTTP `8080`，外层代理默认回源到 `http://127.0.0.1:8080`。
+- `TIDE_ORIGIN` 填浏览器看到的来源，含协议、域名或 IP 及非默认端口，不带路径或尾斜杠。省略时默认使用 `http://127.0.0.1` 加宿主机端口。指定 HTTPS 来源后核心校验相应的 Host 和 Origin，启用 Secure Cookie，邮件链接也使用 HTTPS。
+- `PGDATABASE` 仅在首次建库前自选。已有站点请保持原库名。`.env` 禁止保存口令、KEK、访问令牌或私钥。
 
-若反向代理使用标准 HTTPS 端口 `443`，来源可填 `https://ctf.example.org`。仅允许代理访问后端发布的端口。仅在可信的本地调试中使用 HTTP，此时浏览器不会设置 Secure Cookie。
-
-首次建库后请沿用原 `PGDATABASE`。变更来源或端口后，按下文重建服务并用新地址校验证书。
+从内置 HTTPS 的旧部署升级时，请先停机备份，更新编排文件与镜像，保留四个数据目录。原证书不再挂载，也不会自动删除。改完来源或端口后重建服务，再验证实际外部地址。
 
 ### 可选的核心配置
 
@@ -80,7 +79,7 @@ docker compose exec -T core /core demo
 
 ## 停止与重建
 
-在原编排目录执行以下命令，重建的容器会复用 `./data/` 中的数据库、口令、KEK、有效证书、运行状态和附件。
+在原编排目录执行以下命令，重建的容器会复用 `./data/` 中的数据库、口令、KEK、运行状态和附件。
 
 ```bash
 docker compose down
@@ -94,9 +93,9 @@ docker compose up -d
 | 现象 | 处理方式 |
 | --- | --- |
 | 拉取失败 | 核对 CCR 登录状态、镜像读取权限和网络连通性 |
-| 数据库无法就绪 | 查看 `docker compose logs --tail=30 db`。核对五个目录的属主、权限和来源。凭据不配套时恢复同一环境的完整备份，不要重新生成 KEK |
+| 数据库无法就绪 | 查看 `docker compose logs --tail=30 db`。核对四个目录的属主、权限和来源。凭据不配套时恢复同一环境的完整备份，不要重新生成 KEK |
 | 核心无法就绪 | 查看 `docker compose logs --tail=30 core`，检查镜像版本是否配套、自定义配置是否可读、数据库名与角色是否正确、KEK 是否只读挂载 |
-| 入口打不开 | 确认宿主机端口空闲、访问地址与映射端口一致，并使用当前入口的证书 |
+| 入口打不开 | 检查宿主机端口和 `TIDE_ORIGIN`，确认回源采用 HTTP，代理透传原始 Host 和 Origin |
 
 正式比赛请使用[生产部署](../ops/production.md)和独立的正式凭据。不得将演练入口直接暴露到公网。
 
@@ -119,4 +118,4 @@ docker build --target db -t ccr.ccs.tencentyun.com/xiaoyuyc/cyctf:db .
 - **自动发布**　推送 `v*` 标签。例如 `v1.0.0` 生成 `v1.0.0`、`edge-v1.0.0`、`db-v1.0.0`，并更新默认标签 `latest`、`edge`、`db`。含短横线的预发布标签不更新默认标签。
 - **手动发布**　在 **Actions → 发布镜像至腾讯云 CCR → Run workflow** 选择版本。`push_latest` 默认开启。若只想试用新构建，可关闭它并填写 `custom_tag`。
 
-完整发布保留 `sha-<提交前7位>`、`edge-sha-<提交前7位>` 和 `db-sha-<提交前7位>`。更新默认标签时，工作流还会验证空库初始化和保留数据重启。若通过仓库变量 `CCR_REGISTRY`、`CCR_NAMESPACE` 或 `CCR_REPO` 更改了发布地址，请同步调整 Compose 的镜像引用。
+完整发布保留 `sha-<提交前7位>`、`edge-sha-<提交前7位>` 和 `db-sha-<提交前7位>`。更新默认标签时，工作流还会验证 HTTP 冷启、重启复用、HTTPS 来源经 HTTP 回源和自定义端口与库名。若通过仓库变量 `CCR_REGISTRY`、`CCR_NAMESPACE` 或 `CCR_REPO` 更改了发布地址，请同步调整 Compose 的镜像引用。

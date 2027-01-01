@@ -2,7 +2,7 @@
 
 创宇 CTF 用于自托管一场线上 Jeopardy 解题赛。选手报名并通过审核后，在工作台解题、提交答案、查看回执。主办方在同一站点管理题目、赛程、判题、封榜和赛后争议。
 
-第一次体验可直接[启动本机 HTTPS 站点](./quick-start.md)。开发者可用[源码开发环境](./local-dev.md)查看合成赛事。两条路径都可以在没有公网域名、真实邮箱和靶机集群的情况下启动。
+第一次体验可直接[启动本机 HTTP 站点](./quick-start.md)。开发者可用[源码开发环境](./local-dev.md)查看合成赛事。两条路径都可以在没有公网域名、真实邮箱和靶机集群的情况下启动。
 
 ## 选择赛制与能力
 
@@ -25,7 +25,8 @@
 flowchart TB
     user["选手与管理端"]
     subgraph trusted["可信核心侧"]
-        edge["Nginx · HTTPS 入口"]
+        proxy["宿主机 Nginx · TLS 与 HSTS"]
+        edge["edge · HTTP 入口"]
         core["Go 核心 · API 与判题"]
         db[("PostgreSQL 17")]
         files[("共享附件目录")]
@@ -41,13 +42,14 @@ flowchart TB
         cluster["k3s · Calico · gVisor"]
         gateway -->|"已授权的端点"| cluster
     end
-    user -->|"主站 HTTPS"| edge
+    user -->|"主站 HTTPS"| proxy
+    proxy -->|"HTTP / SSE"| edge
     user -->|"题目 HTTP / TCP"| gateway
     core -.->|"双向 TLS 与签名路由"| gateway
     core -.->|"受限调度身份"| cluster
 ```
 
-- **核心侧**　`cmd/core` 维护身份、资格、赛程和提交顺序。PostgreSQL 保存权威事实。Nginx 终结 TLS，收到核心的 `X-Accel-Redirect` 后按并发和带宽预算读取附件。
+- **核心侧**　`cmd/core` 维护身份、资格、赛程和提交顺序。PostgreSQL 保存权威事实。[外层代理](../config/secrets-and-tls.md#reverse-proxy)终结 TLS，`edge` 收到核心的 `X-Accel-Redirect` 后按并发和带宽预算读取附件。
 - **靶机侧**　`cmd/gateway` 校验限时授权，不持有业务数据库或集群凭据。核心只发起调度和控制操作，不运行题目容器，也不中转选手的题目流量。
 - **备份路径**　生产环境单独配置 `cmd/backup` 和 WAL 归档。快速部署只启用数据库、核心和入口。
 

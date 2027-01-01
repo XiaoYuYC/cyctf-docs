@@ -16,7 +16,7 @@
 
 2. 文件须为规范绝对路径指向的单链接普通文件，最大 **256 KiB**。路径各级不能是符号链接，文件不能由组或其他用户写入。仅接受一个 UTF-8 JSON 对象，拒绝未知字段、重复键、`null`、类型错误和尾随内容。内联 KEK 还要求操作系统确认挂载只读。
 3. 核心先应用默认值，再读取 JSON，最后使用表中列出的显式环境变量覆盖对应值，包括空字符串。表中 `—` 表示没有环境变量覆盖。更改配置后执行 `docker compose up -d --force-recreate core edge`，按[快速部署](../guide/quick-start.md)核对健康状态。
-4. **站点来源 `TIDE_ORIGIN` 和库名 `PGDATABASE` 只通过环境变量设置**。根目录 Compose 可从 `.env` 读取，分别默认 `https://127.0.0.1:8443` 和 `tide_exercise`。直接运行 `serve` 或 `migrate` 时必须提供 `TIDE_ORIGIN`。启用 JSON 且未设置 `PGDATABASE` 时默认 `tide_live`，显式空值无效。核心不会自行读取 `.env`。
+4. **站点来源 `TIDE_ORIGIN` 和库名 `PGDATABASE` 只通过环境变量设置**。根目录 Compose 可从 `.env` 读取，分别默认 `http://127.0.0.1:8080` 和 `tide_exercise`。直接运行 `serve` 或 `migrate` 时必须提供 `TIDE_ORIGIN`。启用 JSON 且未设置 `PGDATABASE` 时默认 `tide_live`，显式空值无效。核心不会自行读取 `.env`。
 
 ::: info 纯环境变量部署
 未设置 `TIDE_CONFIG` 或其值为空时，不应用 JSON 默认值。`scripts/local`、`scripts/lab` 和加固编排仍可使用环境变量指定独立凭据文件。`TIDE_DB_PASSWORD`、`TIDE_KEK`、`TIDE_SMTP`、`TIDE_ARENA` 这四个路径变量在 JSON 配置下不生效。
@@ -192,17 +192,17 @@
 
 ## Compose 宿主机参数
 
-自定义访问地址只需设置 `TIDE_ORIGIN` 和 `TIDE_HTTPS_PORT`。Compose 自动创建[五个数据目录](./secrets-and-tls.md#exercise-files)，将站点来源和库名同时传给数据库入口和核心。下表的参数未设置或留空时，根目录 Compose 会提供默认值。
+根目录 Compose 自动创建[四个数据目录](./secrets-and-tls.md#exercise-files)。`TIDE_ORIGIN` 只传给核心，库名同时传给核心和数据库。入口始终监听 HTTP `8080`。默认值适用于未设置的变量，后三项留空时也会使用默认值。
 
 ::: warning 端口访问范围
-Docker 默认在宿主机所有网络接口发布入口端口。`TIDE_ORIGIN` 用于标识浏览器访问来源，填写回环地址也不会限制端口访问。启动前请配置防火墙或云安全组，公网部署需使用[可信 TLS 证书](./secrets-and-tls.md)。
+Docker 默认在所有接口发布端口，设置回环来源不会限制网络访问。先用防火墙或云安全组限制来源。公网部署请用[宿主机 HTTPS 反向代理](./secrets-and-tls.md#reverse-proxy)，将 `TIDE_ORIGIN` 改为 `https://ctf.example.org`，不要向回源端口发送 TLS 流量。
 :::
 
 | 变量 | 是否必填 | 默认值 | 作用 |
 | --- | --- | --- | --- |
 | `COMPOSE_PROJECT_NAME` | 可选 | 部署目录名 | 标识 Compose 项目，修改它不会改变 `./data/` 的位置 |
-| `TIDE_HTTPS_PORT` | 可选 | `8443` | 宿主机发布的端口，映射到 `edge` 容器的 `8443` |
-| `TIDE_ORIGIN` | 可选 | `https://127.0.0.1:8443` | 浏览器实际来源，默认随映射端口变化。使用 `http://` 或 `https://`、域名或 IP 及可选端口。IPv6 加方括号。禁止路径、尾斜杠、查询参数和用户信息。仅 HTTPS 启用 Secure Cookie |
+| `TIDE_PORT` | 可选 | `8080` | 宿主机 HTTP 端口，映射到 `edge` 的 `8080`。修改时同步调整外层代理的回源端口 |
+| `TIDE_ORIGIN` | 可选 | `http://127.0.0.1:8080` | 浏览器实际来源，默认随映射端口变化。使用 `http://` 或 `https://`、域名或 IP 及可选端口。IPv6 加方括号。禁止路径、尾斜杠、查询参数和用户信息。仅 HTTPS 启用 Secure Cookie |
 | `PGDATABASE` | 可选 | `tide_exercise` | 新建库名。与 `./data/db` 中已创建的库保持一致，修改此值不会重命名库 |
 
 可选的 `.env` 只填写需要的变量，禁止放入口令、私钥或 KEK。变更站点来源后在原目录用 `docker compose down` 和 `docker compose up -d` 重建服务，保留完整的 `./data/`。

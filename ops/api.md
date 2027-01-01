@@ -13,7 +13,7 @@
 | `x-action`、`x-access`、`x-guards` | 操作名、授权范围与额外检查 |
 | `x-view`、`x-private` | 响应视图及需要从日志中排除的敏感字段 |
 
-本机演练可以先用[快速部署](../guide/quick-start.md)中的证书检查 `GET /api/v1/platform`。正式业务请求不可使用演示账号或关闭证书校验。
+本机演练可以先用[快速部署](../guide/quick-start.md)中的 HTTP 命令检查 `GET /api/v1/platform`。正式业务请求不可使用演示账号或关闭证书校验。
 
 ## 提交与回执
 
