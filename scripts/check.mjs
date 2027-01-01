@@ -13,7 +13,22 @@ const snippets = [...reference.matchAll(/^## (精简版|完整版) config\.json\
 assert.deepEqual(snippets.map(m => m[1]), ['精简版', '完整版'], '请保留两套独立、可复制的 JSON 示例')
 const [simple, example] = snippets.map(m => JSON.parse(m[2]))
 assert.deepEqual(simple, { arena: { type: 'docker', publicHost: '127.0.0.1' } })
-// 核对必填规则与可用的环境变量。公开示例中的凭据必须留空。
+// 公开示例只使用保留域名及固定的非凭据占位符。主仓默认不启用 SMTP。
+const limits = { accountPerMinute: 10, providerPerMinute: 30, domainPerMinute: 20 }
+const mailOptions = { senderName: '""', tls: '"auto"', bypassCertVerify: 'false' }
+const relay = {
+  host: 'smtp.example.invalid', port: 465, from: 'sender@example.invalid', senderName: '创宇 CTF',
+  login: 'sender@example.invalid', password: '<SMTP_AUTH_CODE>', tls: 'auto', bypassCertVerify: false
+}
+assert.ok(isDeepStrictEqual(example.mail?.accounts, [{ ...relay, provider: '', ...limits }]),
+  '完整版须包含脱敏的 465 发信示例及全部账号选项')
+const tlsPage = read('config/secrets-and-tls.md')
+const smtpBlock = tlsPage.match(/^```json\n([\s\S]*?)\n```$/m)
+assert.ok(smtpBlock && isDeepStrictEqual(JSON.parse(smtpBlock[1]),
+  { mail: { accounts: [relay] } }), '请同步 SMTP 页面和完整版中的账号示例')
+for (const term of ['465', '587', 'implicit', 'starttls', 'AUTH LOGIN', 'AUTH PLAIN', 'TLS 1.2', '证书']) {
+  assert.ok(tlsPage.includes(term), `缺少 SMTP 配置说明 ${term}`)
+}
 const nonEmpty = '可选（有默认值，不可设空）'
 const requirements = {
   'server.addr': [nonEmpty, 'TIDE_ADDR'],
@@ -39,7 +54,7 @@ const requirements = {
 const names = Object.keys(requirements).sort()
 const emptyValues = {
   'database.runtimePassword': '', 'database.schemaPassword': '', 'security.kek': '',
-  'mail.accounts': [], 'arena.type': '',
+  'arena.type': '',
   'arena.kubernetes': { server: 'https://k3s.example.invalid:6443', ca: '', token: '',
     namespace: 'tide-arena', firstPort: 30000, lastPort: 32767, runtimeClass: 'tide-runsc' }
 }
@@ -94,16 +109,18 @@ for (const [name, value] of fields) {
     : Array.isArray(value) && value.every(item => typeof item === 'string') ? '字符串数组'
       : Number.isInteger(value) ? '整数' : { string: '字符串', boolean: '布尔值', object: '对象' }[typeof value]
   // 完整示例给出两组参数供参考。省略任一分组时并不继承这些示范值。
-  const defaultValue = name === 'arena.publicHost' ? '""'
+  const defaultValue = name === 'mail.accounts' ? '[]'
+    : name === 'arena.publicHost' ? '""'
     : ['arena.docker', 'arena.kubernetes'].includes(name) ? '{}'
     : typeof value === 'string' && value ? value : JSON.stringify(value)
   assert.ok(isDeepStrictEqual(table.get(name), { type, defaultValue }), `配置类型或默认值不符 ${name}`)
 }
 
-// 核对邮件账号和两种驱动的嵌套字段，避免只检查空示例。
+// 核对邮件账号和两种驱动的嵌套字段。
 const groups = {
   'mail.accounts[]': {
-    字符串: ['host', 'from', 'login', 'password', 'provider'],
+    字符串: ['host', 'from', 'senderName', 'login', 'password', 'provider', 'tls'],
+    布尔值: ['bypassCertVerify'],
     整数: ['port'],
     正整数: ['accountPerMinute', 'providerPerMinute', 'domainPerMinute']
   },
@@ -116,8 +133,8 @@ const groups = {
     整数: ['firstPort', 'lastPort']
   }
 }
-const limits = { accountPerMinute: 10, providerPerMinute: 30, domainPerMinute: 20 }
-const optional = new Set(['provider', ...Object.keys(limits), ...Object.keys(example.arena.docker), 'namespace', 'runtimeClass'])
+const optional = new Set(['provider', ...Object.keys(limits), ...Object.keys(mailOptions),
+  ...Object.keys(example.arena.docker), 'namespace', 'runtimeClass'])
 const header = '| 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |'
 const nestedRows = tableRows(header, Object.keys(groups).length)
 let nestedCount = 0
@@ -135,6 +152,9 @@ for (const [group, types] of Object.entries(groups)) {
     assert.equal(required, optional.has(key) ? '可选' : '必填', `必填规则不符 ${group}.${key}`)
     if (Object.hasOwn(limits, key)) {
       assert.ok(detail.startsWith('默认 `' + limits[key] + '`'), `邮件限额默认值不符 ${key}`)
+    }
+    if (Object.hasOwn(mailOptions, key)) {
+      assert.ok(detail.startsWith('默认 `' + mailOptions[key] + '`'), `发信选项默认值不符 ${key}`)
     }
     if (group.startsWith('arena.') && optional.has(key)) {
       const value = example.arena[group.split('.')[1]][key]
@@ -174,7 +194,7 @@ assert.ok(envBlock, '快速部署页缺少 .env 示例')
 const envNames = [...envBlock[1].matchAll(/^([A-Z0-9_]+)=/gm)].map(match => match[1])
 assert.deepEqual(envNames.sort(), siteVariables, '快速部署页的 .env 示例与配置表不一致')
 assert.ok(quickStart.includes(defaults.TIDE_ORIGIN + '/api/v1/platform'), '快速部署页缺少默认 HTTP 健康检查')
-const proxy = read('config/secrets-and-tls.md').match(/^```nginx\n([\s\S]*?)\n```$/m)
+const proxy = tlsPage.match(/^```nginx\n([\s\S]*?)\n```$/m)
 assert.ok(proxy, '缺少宿主机 Nginx 配置示例')
 for (const directive of ['listen 443 ssl;', 'ssl_certificate ', 'ssl_certificate_key ',
   'add_header Strict-Transport-Security ', 'client_max_body_size 101m;',
@@ -187,7 +207,8 @@ const hasExample = existsSync(resolve(site, '../config.example.json'))
 if (hasExample) {
   const rootExample = JSON.parse(read('../config.example.json'))
   exampleFields(rootExample, '主仓 config.example.json')
-  assert.ok(isDeepStrictEqual(example, rootExample), '配置示例与主仓不一致')
+  assert.ok(isDeepStrictEqual({ ...example, mail: { accounts: [] } }, rootExample),
+    '除示例邮件账号外，完整版须与主仓无凭据模板一致')
 }
 // 公开仓独立构建只做结构检查。挂在主仓时直接运行当前源码的严格解码器，
 // 也可通过 CYCTF_CORE 指定可信核心二进制。传原始文本以捕获重复键。

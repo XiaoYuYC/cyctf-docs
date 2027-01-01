@@ -72,9 +72,9 @@ Docker 与 Kubernetes 的题目 HTTP 端口均为明文直连。使用与主站�
 
 <a name="smtp"></a>
 
-## SMTP 与 STARTTLS {#smtp}
+## SMTP 发信与证书 {#smtp}
 
-`mail.accounts` 缺省或为 `[]` 时使用本机测试邮箱。启用真实邮件时，按[字段表](./config-json.md)填写 1 至 50 个账号。下面展示单账号的最小结构，保留域名和空口令只供说明，启用前须替换为服务商实际提供的值。
+`mail.accounts` 缺省或为 `[]` 时使用本机测试邮箱。启用真实邮件时，按[字段表](./config-json.md)填写 1 至 50 个账号。下例配置 465 端口和中文发信人。示例地址和授权码占位符必须替换成服务商提供的值。
 
 ```json
 {
@@ -82,10 +82,13 @@ Docker 与 Kubernetes 的题目 HTTP 端口均为明文直连。使用与主站�
     "accounts": [
       {
         "host": "smtp.example.invalid",
-        "port": 587,
+        "port": 465,
         "from": "sender@example.invalid",
+        "senderName": "创宇 CTF",
         "login": "sender@example.invalid",
-        "password": ""
+        "password": "<SMTP_AUTH_CODE>",
+        "tls": "auto",
+        "bypassCertVerify": false
       }
     ]
   }
@@ -94,13 +97,40 @@ Docker 与 Kubernetes 的题目 HTTP 端口均为明文直连。使用与主站�
 
 默认每分钟每账号最多 10 封、同一服务商合计 30 封、同一收件域合计 20 封。`provider` 缺省时使用 SMTP 主机名归组。同一服务商的限额必须一致，所有账号的收件域限额也必须一致。
 
-核心先建立 SMTP 连接，要求服务端声明 STARTTLS。升级后以 TLS 1.2 或更高版本核验证书链和主机名，再使用 AUTH PLAIN。应选择服务商明确支持 STARTTLS 的端口。仅支持隐式 TLS 的端口不能替代这一流程。正式部署时请为 SMTP 配置受限的网络出口。
+### 端口与认证
 
-在源码根目录由文件所有者执行以下命令。将 `TIDE_CONFIG` 设为宿主机上的配置文件绝对路径，探测工具要求文件权限为 `0400`。第一条只检查本地首个账号的格式。第二条仅用于获准的发信测试，需交互确认本人收件地址和发送意图。
+| 服务商要求 | `port` | `tls` | 连接顺序 |
+| --- | --- | --- | --- |
+| SSL/TLS、SMTPS | `465` | 省略、`""` 或 `"auto"` | 先完成 TLS 握手，再读取 SMTP 欢迎语 |
+| STARTTLS | `587` 或其他非 465 端口 | 省略、`""` 或 `"auto"` | 先读取欢迎语并发送 EHLO，升级加密后重新获取认证方式 |
+| 非标准端口 | 服务商指定值 | `"implicit"` 或 `"starttls"` | 显式设置优先于端口推断 |
+
+465 的握手顺序参见 [RFC 8314 第 3.3 节](https://www.rfc-editor.org/rfc/rfc8314.html#section-3.3)。两种方式均要求 TLS 1.2 或更高版本。只有加密通道验证通过，核心和探针才会认证。服务端同时提供两种机制时优先使用 `AUTH PLAIN`，仅提供 `LOGIN` 时使用 `AUTH LOGIN`，按两轮挑战发送用户名和口令。认证失败不会切换机制重试，也不会退回明文。正式部署请限制 SMTP 网络出口。
+
+`senderName` 是收件人在邮件头看到的名称。中文自动编码，逗号、引号等按邮件地址格式转义。留空时只显示 `from`。信封 `MAIL FROM` 始终使用裸邮箱地址。
+
+::: warning 服务器身份验证
+`bypassCertVerify` 默认 `false`。跳过证书验证会让冒充 SMTP 服务器的一方获得发信凭据和邮件内容。核心与探针拒绝 `true`。请用证书覆盖的 SMTP 主机名连接，确保服务端提供完整证书链。企业私有 CA 需要分别加入核心容器和探针主机的信任库。仅更换主站 HTTPS 证书不会改变 SMTP 连接。
+:::
+
+使用企业私有 CA 时，可在 `core.volumes` 下追加以下只读挂载，再重建 `core`。先核实证书来源与指纹，只挂载 CA 公共证书，保留镜像自带的系统证书包。此信任对核心的其他系统信任库连接也生效。探针在宿主机上运行，需单独导入同一受信 CA。
+
+```yaml
+- ./organization.crt:/etc/ssl/certs/organization.crt:ro
+```
+
+### 单次验证
+
+在源码根目录由文件所有者执行以下命令。将 `TIDE_CONFIG` 设为宿主机上的配置文件绝对路径，探测工具要求文件权限为 `0400`。若使用独立账号数组，将下方路径变量换为 `TIDE_SMTP`。第一条只检查本地首个账号的格式。第二条仅用于获准的发信测试，需交互确认本人收件地址和发送意图。
 
 ```bash
 python3 -ISB scripts/mail_probe.py "$TIDE_CONFIG"
 python3 -ISB scripts/mail_probe.py --send-self "$TIDE_CONFIG"
 ```
 
-服务端接受邮件后仍要核对收件箱。发送结果不明时先查回执，不要反复发送。
+| 探针结果 | 下一步 |
+| --- | --- |
+| `tls_failed` | 检查端口、隐式 TLS 或 STARTTLS、证书主机名和信任链 |
+| `auth_failed` | 核对 SMTP 服务是否已开启、认证机制、登录名和授权码 |
+| `delivery_failed sent=unknown` | 先查服务商回执，避免重复投递 |
+| `accepted` | 服务端已接受，仍需确认收件箱 |

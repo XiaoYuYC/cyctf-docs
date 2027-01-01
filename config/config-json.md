@@ -37,7 +37,9 @@
 
 ## 完整版 config.json
 
-下例与主仓 `config.example.json` 相同。默认关闭动态题，展示两种驱动的全部参数，不含可用凭据。使用 Kubernetes 时改为 `"type": "kubernetes"`，换成实际的 `publicHost`，并填写 `server`、`ca` 和 `token`。不使用的分组可以省略。
+下例在主仓 `config.example.json` 的基础上展示一个 465 端口的 SMTP 账号。**无需真实发信时，请将 `mail.accounts` 改回 `[]`**。启用发信时，替换示例主机、邮箱、登录名和授权码占位符。请勿直接使用示例投递。
+
+动态题默认关闭。使用 Kubernetes 时将 `arena.type` 改为 `"kubernetes"`，换成实际的 `publicHost`，并填写 `server`、`ca` 和 `token`。不使用的分组可以省略。
 
 ```json
 {
@@ -64,7 +66,22 @@
     "kek": ""
   },
   "mail": {
-    "accounts": []
+    "accounts": [
+      {
+        "host": "smtp.example.invalid",
+        "port": 465,
+        "from": "sender@example.invalid",
+        "senderName": "创宇 CTF",
+        "login": "sender@example.invalid",
+        "password": "<SMTP_AUTH_CODE>",
+        "tls": "auto",
+        "bypassCertVerify": false,
+        "provider": "",
+        "accountPerMinute": 10,
+        "providerPerMinute": 30,
+        "domainPerMinute": 20
+      }
+    ]
   },
   "arena": {
     "type": "",
@@ -135,21 +152,26 @@
 
 | 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
 | --- | --- | --- | --- | --- | --- |
-| `mail.accounts` | 对象数组 | 可选 | `[]` | `—` | 省略或为空数组时使用本机测试邮箱。配置 1 至 50 个账号启用 [STARTTLS](./secrets-and-tls.md#smtp) |
+| `mail.accounts` | 对象数组 | 可选 | `[]` | `—` | 省略或为空数组时使用本机测试邮箱。配置 1 至 50 个账号启用 [SMTP 发信](./secrets-and-tls.md#smtp) |
 
 ### mail.accounts[] · 每个发信账号
 
 | 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
 | --- | --- | --- | --- |
 | `host` | 字符串 | 必填 | SMTP 主机名，不带协议和端口，须与证书匹配 |
-| `port` | 整数 | 必填 | 1 至 65535，服务端须支持 STARTTLS |
-| `from` | 字符串 | 必填 | 服务商允许的单个发件邮箱 |
+| `port` | 整数 | 必填 | 1 至 65535。自动模式下 465 使用隐式 TLS，其他端口（含 587）使用 STARTTLS |
+| `tls` | 字符串 | 可选 | 默认 `"auto"`，留空等效。`"implicit"` 强制隐式 TLS，`"starttls"` 强制先连接再升级，均要求 TLS 1.2 或更高版本 |
+| `bypassCertVerify` | 布尔值 | 可选 | 默认 `false`。仅可省略或设为 `false`。核心与探针都拒绝 `true`，始终校验证书链和主机名 |
+| `from` | 字符串 | 必填 | 服务商允许的单个裸邮箱地址，用作 SMTP 信封发件人 |
+| `senderName` | 字符串 | 可选 | 默认 `""`。仅影响邮件头，最多 120 个字符，可用中文。禁止纯空白、控制字符、格式控制符和换行 |
 | `login` | 字符串 | 必填 | 非空登录名，同一服务商下不得重复 |
 | `password` | 字符串 | 必填 | 非空 SMTP 口令或专用授权码 |
 | `provider` | 字符串 | 可选 | 默认按主机名归组，同一主机只能归属一个服务商 |
 | `accountPerMinute` | 正整数 | 可选 | 默认 `10`，单账号每分钟发送上限 |
 | `providerPerMinute` | 正整数 | 可选 | 默认 `30`，同一服务商的账号共享且设置须一致 |
 | `domainPerMinute` | 正整数 | 可选 | 默认 `20`，同一收件域共享，所有账号设置须一致 |
+
+账号认证优先使用 `AUTH PLAIN`，只提供 `LOGIN` 时自动改用 `AUTH LOGIN`。若认证被拒绝，先核对授权码和账号权限。详见[端口选择及验证步骤](./secrets-and-tls.md#smtp)。
 
 ## arena · 动态题
 
