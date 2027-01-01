@@ -68,7 +68,9 @@ curl -fsS --noproxy '*' -H 'Host: ctf.example.org' -H 'Origin: https://ctf.examp
 curl -fsS https://ctf.example.org/api/v1/platform
 ```
 
-靶机 HTTP 入口使用单独的通配证书。例如 `*.example.invalid` 不能覆盖 `task.lab.example.invalid` 这样的多级名称，应为对应的 `*.lab.example.invalid` 配置证书。
+`arena.type` 为 `docker` 时，题目 HTTP 端口为明文直连。只允许可信来源访问，避免与主站使用同一 Cookie 域。Docker Socket 或代理只授权给核心，切回独立集群后撤销，详见[靶机驱动](./arena.md)。
+
+`arena.type` 为 `kubernetes` 时，靶机 HTTP 入口使用单独的通配证书。例如 `*.example.invalid` 不能覆盖 `task.lab.example.invalid` 这样的多级名称，应为对应的 `*.lab.example.invalid` 配置证书。
 
 <a name="smtp"></a>
 

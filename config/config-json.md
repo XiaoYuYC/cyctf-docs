@@ -54,13 +54,27 @@
     "accounts": []
   },
   "arena": {
-    "nodes": [],
+    "type": "",
     "images": [],
-    "kubeconfig": {},
-    "ca": "",
-    "certificate": "",
-    "key": "",
-    "signingKey": ""
+    "docker": {
+      "socket": "/var/run/docker.sock",
+      "publicHost": "127.0.0.1",
+      "firstPort": 24000,
+      "lastPort": 24031,
+      "targets": [8080, 9000],
+      "slots": 4,
+      "poolMiB": 1280,
+      "network": "cyctf-challenges",
+      "runtime": ""
+    },
+    "kubernetes": {
+      "nodes": [],
+      "kubeconfig": {},
+      "ca": "",
+      "certificate": "",
+      "key": "",
+      "signingKey": ""
+    }
   }
 }
 ```
@@ -125,19 +139,47 @@
 
 ## arena · 动态题
 
-`arena` 缺省、为 `{}` 或保持完整示例中的空值时关闭调度。启用时需要以下七项，缺失或格式错误会阻止启动。参阅[独立靶机与网关](./arena.md)核对网络和容量。
+省略 `arena` 或将 `arena.type` 留空会关闭动态题。`type` 只选择一个驱动，未选中的分组不会建立连接或校验凭据。整份文件仍会检查字段名、数据类型、重复键与 `null`。下表中两个驱动对象的默认值都是空对象，完整示例中的 Docker 端口和容量仅供参考。
 
 | 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
 | --- | --- | --- | --- | --- | --- |
-| `arena.nodes` | 对象数组 | 启用时必填 | `[]` | `—` | 至少一个节点，逐项填写下表 |
-| `arena.images` | 字符串数组 | 启用时必填 | `[]` | `—` | 1 至 256 个批准的完整镜像引用，包含 `@sha256:` 与 64 位小写十六进制摘要，摘要不能重复 |
-| `arena.kubeconfig` | 对象 | 启用时必填 | `{}` | `—` | 内联受限的 Kubernetes 配置对象，见下表 |
-| `arena.ca` | 字符串 | 启用时必填 | `""` | `—` | 校验网关控制端证书的 CA，PEM 格式 |
-| `arena.certificate` | 字符串 | 启用时必填 | `""` | `—` | 核心访问网关时出示的客户端证书链，PEM 格式 |
-| `arena.key` | 字符串 | 启用时必填 | `""` | `—` | 与客户端证书匹配的 TLS 私钥，PEM 格式 |
-| `arena.signingKey` | 字符串 | 启用时必填 | `""` | `—` | 路由签名用 Ed25519 私钥，PKCS#8 PEM 格式 |
+| `arena.type` | 字符串 | 可选 | `""` | `—` | `""` 关闭，`docker` 单机试解，`kubernetes` 独立集群与网关 |
+| `arena.images` | 字符串数组 | 启用时必填 | `[]` | `—` | 两个驱动共用。1 至 256 项，摘要不得重复。建议填写仓库路径加 `@sha256:` 和 64 位小写十六进制 manifest 摘要 |
+| `arena.docker` | 对象 | 选择 docker 时必填 | `{}` | `—` | 仅供受控的单机搭建和试解。需要显式授权核心访问 Docker Engine |
+| `arena.kubernetes` | 对象 | 选择 kubernetes 时必填 | `{}` | `—` | 正式对外赛推荐。包含独立节点清单和控制身份 |
 
-### arena.nodes[] · 每个节点
+旧版内联配置请把 `images` 留在 `arena`，将其余六项移入 `arena.kubernetes`，设置 `arena.type` 为 `kubernetes`。旧的平铺字段会被拒绝。纯环境变量部署的 `TIDE_ARENA` 文件格式不变。两种驱动的完整切换步骤见[靶机驱动与网关](./arena.md)。
+
+### arena.docker · 单机 Docker
+
+下表的必填条件为 `type` 选中 `docker`。只有本机试解时可以在 `arena.images` 使用 `sha256:` 加 64 位本机镜像 ID，或直接填写这 64 位。正式题从一开始就使用已预载的仓库 manifest 摘要。
+
+| 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
+| --- | --- | --- | --- |
+| `socket` | 字符串 | 可选 | 默认 `/var/run/docker.sock`。可改为绝对 Socket 路径或 `http://socket-proxy:2375` 一类受限代理地址，不含凭据、路径、查询参数 |
+| `publicHost` | 字符串 | 必填 | 浏览器可达的小写主机名或 IP，不带协议、方括号或端口。仅本机访问可填 `127.0.0.1` |
+| `firstPort` | 整数 | 必填 | 宿主机端口池起点，至少 1024。HTTP 和 TCP 共用 |
+| `lastPort` | 整数 | 必填 | 宿主机端口池终点，含本端口，不小于起点且不超过 65535 |
+| `targets` | 整数数组 | 必填 | 1 至 64 个允许的容器端口，1024 至 65535，严格递增，例如 `[8080, 9000]` |
+| `slots` | 整数 | 必填 | 1 至 60，256 MiB 占 1 槽，512 MiB 占 2 槽 |
+| `poolMiB` | 整数 | 必填 | 320 至 20889，每个实例按内存档位加 64 MiB 计入池 |
+| `network` | 字符串 | 可选 | 默认 `cyctf-challenges`。独立 bridge，禁用 ICC。每个站点独占，不可用 `host`、`none` 或 `bridge` |
+| `runtime` | 字符串 | 可选 | 默认 `""` 使用 Engine 默认运行时。仅在主机已安装并注册 gVisor 时填 `runsc` |
+
+### arena.kubernetes · 独立集群
+
+下表与后两张嵌套表在 `type` 选中 `kubernetes` 时生效。证书和密钥直接内联，在 JSON 字符串中用 `\n` 表示换行。
+
+| 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
+| --- | --- | --- | --- |
+| `nodes` | 对象数组 | 必填 | 至少一个节点，见下表 |
+| `kubeconfig` | 对象 | 必填 | 受限集群身份，使用内联 CA 与令牌 |
+| `ca` | 字符串 | 必填 | 校验网关控制端证书的 CA，PEM 格式 |
+| `certificate` | 字符串 | 必填 | 核心访问网关时出示的客户端证书链，PEM 格式 |
+| `key` | 字符串 | 必填 | 与客户端证书匹配的 TLS 私钥，PEM 格式 |
+| `signingKey` | 字符串 | 必填 | 路由签名用 Ed25519 私钥，PKCS#8 PEM 格式 |
+
+### arena.kubernetes.nodes[] · 每个节点
 
 | 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
 | --- | --- | --- | --- |
@@ -155,7 +197,7 @@
 | `slots` | 整数 | 必填 | 1 至 60 个槽位 |
 | `poolMiB` | 整数 | 必填 | 实例内存池，320 至 20889 MiB |
 
-### arena.kubeconfig · 集群身份
+### arena.kubernetes.kubeconfig · 集群身份
 
 仅允许一个上下文、一个集群、一个用户。使用内联令牌和 CA 数据，不能引用文件、执行插件、配置代理或跳过 TLS 校验。
 
@@ -204,5 +246,7 @@ Docker 默认在所有接口发布端口，设置回环来源不会限制网络�
 | `TIDE_PORT` | 可选 | `8080` | 宿主机 HTTP 端口，映射到 `edge` 的 `8080`。修改时同步调整外层代理的回源端口 |
 | `TIDE_ORIGIN` | 可选 | `http://127.0.0.1:8080` | 浏览器实际来源，默认随映射端口变化。使用 `http://` 或 `https://`、域名或 IP 及可选端口。IPv6 加方括号。禁止路径、尾斜杠、查询参数和用户信息。仅 HTTPS 启用 Secure Cookie |
 | `PGDATABASE` | 可选 | `tide_exercise` | 新建库名。与 `./data/db` 中已创建的库保持一致，修改此值不会重命名库 |
+
+仅在主动取消 `core.group_add` 和 Socket 挂载的注释后，才需要 `DOCKER_GID`。在 Linux 宿主机执行 `stat -c %g /var/run/docker.sock` 取得实际组号。使用代理或独立集群时不要添加这两项。
 
 可选的 `.env` 只填写需要的变量，禁止放入口令、私钥或 KEK。变更站点来源后在原目录用 `docker compose down` 和 `docker compose up -d` 重建服务，保留完整的 `./data/`。

@@ -34,7 +34,7 @@ features:
     link: /ops/dynamic-flags
     linkText: 选择出题方式
   - title: 独立题目沙盒
-    details: 题目在独立的 k3s 节点上运行。网关只转发获准的 HTTP 和 TCP 流量，按资源余量排队。
+    details: 可在单机 Docker 上试解，再用同一题库切到独立 k3s 节点。网关只转发获准的 HTTP 和 TCP 流量。
     link: /config/arena
     linkText: 规划靶机容量
   - title: 备份与恢复

@@ -13,7 +13,6 @@ assert.ok(snippet, '配置页缺少完整的 JSON 代码块')
 const example = JSON.parse(snippet[1])
 // 核对必填规则与可用的环境变量。公开示例中的凭据必须留空。
 const nonEmpty = '可选（有默认值，不可设空）'
-const arenaRequired = '启用时必填'
 const requirements = {
   'server.addr': [nonEmpty, 'TIDE_ADDR'],
   'server.accel': ['可选', 'TIDE_ACCEL'],
@@ -30,19 +29,16 @@ const requirements = {
   'database.schemaPassword': ['可选', '—'],
   'security.kek': ['可选', '—'],
   'mail.accounts': ['可选', '—'],
-  'arena.nodes': [arenaRequired, '—'],
-  'arena.images': [arenaRequired, '—'],
-  'arena.kubeconfig': [arenaRequired, '—'],
-  'arena.ca': [arenaRequired, '—'],
-  'arena.certificate': [arenaRequired, '—'],
-  'arena.key': [arenaRequired, '—'],
-  'arena.signingKey': [arenaRequired, '—']
+  'arena.type': ['可选', '—'],
+  'arena.images': ['启用时必填', '—'],
+  'arena.docker': ['选择 docker 时必填', '—'],
+  'arena.kubernetes': ['选择 kubernetes 时必填', '—']
 }
 const names = Object.keys(requirements).sort()
 const emptyValues = {
   'database.runtimePassword': '', 'database.schemaPassword': '', 'security.kek': '',
-  'mail.accounts': [], 'arena.nodes': [], 'arena.images': [], 'arena.kubeconfig': {},
-  'arena.ca': '', 'arena.certificate': '', 'arena.key': '', 'arena.signingKey': ''
+  'mail.accounts': [], 'arena.type': '', 'arena.images': [],
+  'arena.kubernetes': { nodes: [], kubeconfig: {}, ca: '', certificate: '', key: '', signingKey: '' }
 }
 
 function exampleFields(config, source) {
@@ -59,6 +55,10 @@ function exampleFields(config, source) {
       assert.ok(isDeepStrictEqual(value, emptyValues[name]), `${source} 的 ${name} 必须留空`)
     }
   }
+  assert.deepEqual(config.arena.docker, {
+    socket: '/var/run/docker.sock', publicHost: '127.0.0.1', firstPort: 24000, lastPort: 24031,
+    targets: [8080, 9000], slots: 4, poolMiB: 1280, network: 'cyctf-challenges', runtime: ''
+  }, `${source} 的单机示例必须是未启用的本机配置`)
   return fields
 }
 const fields = exampleFields(example, 'JSON 示例')
@@ -86,10 +86,12 @@ for (const line of tableRows('| 字段 | 类型 | 是否必填 | JSON 默认值 
 }
 assert.deepEqual([...table.keys()].sort(), names, '配置字段缺失或多余')
 for (const [name, value] of fields) {
-  const type = ['mail.accounts', 'arena.nodes'].includes(name) ? '对象数组'
+  const type = name === 'mail.accounts' ? '对象数组'
     : Array.isArray(value) && value.every(item => typeof item === 'string') ? '字符串数组'
       : Number.isInteger(value) ? '整数' : { string: '字符串', boolean: '布尔值', object: '对象' }[typeof value]
-  const defaultValue = typeof value === 'string' && value ? value : JSON.stringify(value)
+  // 完整示例给出两组参数供参考。省略任一分组时并不继承这些示范值。
+  const defaultValue = ['arena.docker', 'arena.kubernetes'].includes(name) ? '{}'
+    : typeof value === 'string' && value ? value : JSON.stringify(value)
   assert.ok(isDeepStrictEqual(table.get(name), { type, defaultValue }), `配置类型或默认值不符 ${name}`)
 }
 
@@ -100,12 +102,22 @@ const groups = {
     整数: ['port'],
     正整数: ['accountPerMinute', 'providerPerMinute', 'domainPerMinute']
   },
-  'arena.nodes[]': {
+  'arena.docker': {
+    字符串: ['socket', 'publicHost', 'network', 'runtime'],
+    整数: ['firstPort', 'lastPort', 'slots', 'poolMiB'],
+    整数数组: ['targets']
+  },
+  'arena.kubernetes': {
+    字符串: ['ca', 'certificate', 'key', 'signingKey'],
+    对象数组: ['nodes'],
+    对象: ['kubeconfig']
+  },
+  'arena.kubernetes.nodes[]': {
     字符串: ['id', 'domain', 'tcpHost', 'namespace', 'kubeNode', 'control', 'podCIDR', 'gatewaySource'],
     整数数组: ['targets'],
     整数: ['firstPort', 'lastPort', 'slots', 'poolMiB']
   },
-  'arena.kubeconfig': {
+  'arena.kubernetes.kubeconfig': {
     字符串: ['kind', 'apiVersion', 'current-context', 'contexts[].name', 'contexts[].context.cluster',
       'contexts[].context.user', 'contexts[].context.namespace', 'clusters[].name', 'clusters[].cluster.server',
       'clusters[].cluster.certificate-authority-data', 'users[].name', 'users[].user.token'],
@@ -114,7 +126,8 @@ const groups = {
   }
 }
 const limits = { accountPerMinute: 10, providerPerMinute: 30, domainPerMinute: 20 }
-const optional = new Set(['provider', ...Object.keys(limits), 'contexts[].context.namespace'])
+const dockerDefaults = { socket: '/var/run/docker.sock', network: 'cyctf-challenges', runtime: '""' }
+const optional = new Set(['provider', ...Object.keys(limits), ...Object.keys(dockerDefaults), 'contexts[].context.namespace'])
 const header = '| 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |'
 const nestedRows = tableRows(header, Object.keys(groups).length)
 let nestedCount = 0
@@ -132,6 +145,9 @@ for (const [group, types] of Object.entries(groups)) {
     assert.equal(required, optional.has(key) ? '可选' : '必填', `必填规则不符 ${group}.${key}`)
     if (Object.hasOwn(limits, key)) {
       assert.ok(detail.startsWith('默认 `' + limits[key] + '`'), `邮件限额默认值不符 ${key}`)
+    }
+    if (group === 'arena.docker' && Object.hasOwn(dockerDefaults, key)) {
+      assert.ok(detail.startsWith('默认 `' + dockerDefaults[key] + '`'), `Docker 默认值不符 ${key}`)
     }
     expected.delete(key)
     nestedCount++
@@ -174,7 +190,11 @@ if (hasExample) {
   assert.ok(isDeepStrictEqual(example, rootExample), '配置示例与主仓不一致')
 }
 if (hasExample && existsSync(resolve(site, '../docker-compose.yml'))) {
-  const compose = read('../docker-compose.yml')
+  const source = read('../docker-compose.yml')
+  const compose = source.replace(/^\s*#.*$/gm, '')
+  assert.ok(!/docker\.sock|group_add|DOCKER_GID/.test(compose), '默认编排不得启用 Docker Socket')
+  assert.ok(source.includes('# group_add: ["${DOCKER_GID}"]') &&
+    source.includes('# - /var/run/docker.sock:/var/run/docker.sock'), '单机直连须显式授权')
   const inputs = new Set([...compose.matchAll(/\$\{([A-Z0-9_]+):-/g)].map(match => match[1]))
   assert.deepEqual([...inputs].sort(), siteVariables, '主仓 Compose 变量与配置表不一致')
   assert.ok(compose.includes('"${TIDE_PORT:-8080}:8080"'), '主仓 HTTP 映射与文档不一致')

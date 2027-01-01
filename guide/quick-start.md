@@ -31,7 +31,7 @@ Compose 会在编排文件旁自动创建 `./data/db`、`./data/keys`、`./data/
 
 精简数据库使用 PostgreSQL 17，保留完整 ICU 数据并关闭 LLVM JIT，减小首次拉取量。正式部署的数据库镜像不受影响。
 
-只有 `edge` 向宿主机发布端口。默认使用本机测试邮箱和数据库 `tide_exercise`，未配置靶机时只能运行无环境题。
+默认只有 `edge` 向宿主机发布端口。默认使用本机测试邮箱和数据库 `tide_exercise`，未配置靶机时只能运行无环境题。
 
 ## 3. 验证 HTTP
 
@@ -59,11 +59,13 @@ PGDATABASE=tide_exercise
 
 ### 可选的核心配置
 
-镜像内置 `{}`，默认不需要配置文件。需要真实邮件或动态题时，只需给 `core` 增加一份只读 `config.json`。从[完整示例](../config/config-json.md)中选取需要的字段，直接填写 `mail.accounts` 或 `arena`，无需再挂载邮件、集群或私钥文件。
+镜像内置 `{}`，默认不需要配置文件。需要真实邮件或动态题时，给 `core` 增加一份只读 `config.json`。从[完整示例](../config/config-json.md)中选取 `mail.accounts` 或 `arena`。单机 Docker 还需主动授权核心连接 Engine。
 
 1. 在编排目录创建文件，确认核心用户 `65531:65532` 可读，建议权限 `0400`。不要将实际配置写入仓库或镜像。
 2. 取消 `core.volumes` 下 `./config.json:/etc/cyctf/config.json:ro` 的注释，保留原有 `./data/` 挂载。
 3. 首次部署按上文启动。已启动时执行 `docker compose up -d --force-recreate core edge`，再核对健康状态。
+
+动态题由 `arena.type` 选择驱动。默认关闭。单机试解选 `docker`，配置 `arena.docker` 并使用受限 Socket Proxy 或显式挂载本机 Socket。根目录 Compose 默认没有此权限。使用私有仓库 manifest 摘要预载相同镜像，确认旧实例全部释放后，将 `arena.type` 改为 `kubernetes` 并重启核心即可使用预先配置的独立靶机。见[操作步骤与风险](../config/arena.md)。
 
 内置数据库建议留空两个口令和 KEK，复用自动生成的凭据。升级时从旧 JSON 删除站点来源、库名和所有 `*File` 字段，核对原数据库口令及 KEK。只读挂载检查、邮件默认限额和凭据保管方式见[密钥与邮件](../config/secrets-and-tls.md)。
 
