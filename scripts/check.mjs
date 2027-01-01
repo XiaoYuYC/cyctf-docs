@@ -30,7 +30,7 @@ const requirements = {
   'security.kek': ['可选', '—'],
   'mail.accounts': ['可选', '—'],
   'arena.type': ['可选', '—'],
-  'arena.images': ['启用时必填', '—'],
+  'arena.images': ['可选', '—'],
   'arena.docker': ['选择 docker 时必填', '—'],
   'arena.kubernetes': ['选择 kubernetes 时必填', '—']
 }
@@ -82,6 +82,9 @@ for (const line of tableRows('| 字段 | 类型 | 是否必填 | JSON 默认值 
   const [, name, type, requirement, defaultValue, env] = row
   assert.ok(!table.has(name), `配置字段重复 ${name}`)
   assert.deepEqual([requirement, env], requirements[name], `必填规则或环境变量不符 ${name}`)
+  if (name === 'arena.images') {
+    assert.match(line, /0 至 256 项.*省略.*`\[\]`.*驱动正常启动.*不允许启动/, '空镜像名单须允许启动驱动并拒绝启动实例')
+  }
   table.set(name, { type, defaultValue })
 }
 assert.deepEqual([...table.keys()].sort(), names, '配置字段缺失或多余')
@@ -143,6 +146,9 @@ for (const [group, types] of Object.entries(groups)) {
     const [, key, type, required, detail] = row
     assert.equal(type, expected.get(key), `字段重复、未知或类型错误 ${group}.${key}`)
     assert.equal(required, optional.has(key) ? '可选' : '必填', `必填规则不符 ${group}.${key}`)
+    if (key === 'targets') {
+      assert.match(detail, /1 至 64 .*1024 至 65535.*顺序任意.*可重复.*去重.*升序/, `目标端口规则不符 ${group}`)
+    }
     if (Object.hasOwn(limits, key)) {
       assert.ok(detail.startsWith('默认 `' + limits[key] + '`'), `邮件限额默认值不符 ${key}`)
     }

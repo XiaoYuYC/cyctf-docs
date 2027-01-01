@@ -8,6 +8,10 @@
 | `docker` | 受控单机搭建、试解可信模板 | HTTP 和裸 TCP 各占用一个独立宿主机端口 |
 | `kubernetes` | 正式对外赛推荐 | 独立 k3s 节点，HTTP 签名票据及网关 TCP 端口 |
 
+**可以先配节点，再登记镜像。** `arena.images` 可选，允许 0 至 256 项，摘要不能重复。其他必填项齐全时，省略该字段或填 `[]` 都能启动所选驱动。空名单会拒绝所有动态题实例，登记并预载获准镜像后才能试解。
+
+`arena.docker.targets` 和 `arena.kubernetes.nodes[].targets` 都按原始输入检查 1 至 64 个端口，每个端口须在 1024 至 65535 之间。可以任意排序和重复填写，加载时自动去重并升序排列。例如 `[9000, 8080, 8080]` 与 `[8080, 9000]` 等效。此规则只影响允许的端口集合，不改变题目自身的端口顺序。
+
 ## 单机 Docker 试解
 
 ::: warning 仅在受控主机主动启用
@@ -71,7 +75,7 @@ stat -c '%g' /var/run/docker.sock
 
 可从平台源码仓库根目录执行 `git submodule update --init -- templates`，或独立克隆[公开模板](https://github.com/XiaoYuYC/cyctf-challenge-templates)到 `templates/` 目录。模板与平台分开构建，`templates/` 不进入平台镜像或核心离线包。任选一个题目目录，连同 `.dockerignore` 复制到私有出题环境即可单独构建。题目目录内的 `docker-compose.yml` 仅用于本地演练。
 
-- HTTP 模板监听 `8080`，裸 TCP 模板监听 `9000`。将对应端口加入目标节点的 `targets`，在后台填写同一协议和目标端口。首个端口必须接受只连接即断开的 `tcpSocket` 探针。
+- HTTP 模板监听 `8080`，裸 TCP 模板监听 `9000`。将对应端口加入目标节点的 `targets`，在后台填写同一协议和目标端口。题目在后台配置的首个端口必须接受只连接即断开的 `tcpSocket` 探针。
 - 构建 `linux/amd64` 镜像，按审核后的完整引用预载到每台目标节点。Kubernetes 使用 `imagePullPolicy: Never`。镜像的默认入口必须能独立启动，不能依赖 Compose 覆盖命令、挂载额外文件或联网下载依赖。
 - 在目标 gVisor 环境复验 `65532:65532` 非 root、只读根、仅 `/tmp` 可写且上限 16 MiB、无出站和 256 或 512 MiB 内存档位。镜像更新后，同步核对节点清单、缓存与[后台题目版本](../ops/dynamic-flags.md)。
 
@@ -85,7 +89,7 @@ stat -c '%g' /var/run/docker.sock
 | `control` | 网关 HTTPS 控制地址，限定在授权管理网络 |
 | `domain`、`tcpHost` | 动态 HTTP 子域的父域与独立 TCP 主机名 |
 | `podCIDR`、`gatewaySource` | 工作负载 IPv4 网段与允许访问题目端口的网关来源 |
-| `targets` | 允许转发到的容器业务端口，区别于对外分配的 TCP 端口 |
+| `targets` | 允许转发到的容器业务端口，任意顺序，自动去重并升序排列。对外端口由端口池分配 |
 | `firstPort`、`lastPort` | TCP 对外端口范围，含首尾端口 |
 | `slots`、`poolMiB` | 可调度槽位与实例内存池，不包含操作系统、k3s 和网关的预留资源 |
 
@@ -102,7 +106,9 @@ python3 -IB scripts/capacity.py plan --tcp-ports 1 < "$INVENTORY"
 bin/core arena-plan < "$INVENTORY"
 ```
 
-将清单中的 `nodes` 写入 `arena.kubernetes.nodes`，`images` 写入共用的 `arena.images`。下列控制字段均位于 `arena.kubernetes`。上述清单只供规划与审核，核心运行时无需挂载清单文件。按[配置字段表](./config-json.md)补齐以下内容。
+将清单中的 `nodes` 写入 `arena.kubernetes.nodes`，`images` 写入共用的 `arena.images`。空名单生成的准入规则为 `c.image in []`，拒绝所有题目镜像。更新镜像或目标端口时，重新生成、审核并应用集群策略，同步更新核心配置并重启 `core`。
+
+下列控制字段均位于 `arena.kubernetes`。上述清单只供规划与审核，核心运行时无需挂载清单文件。按[配置字段表](./config-json.md)补齐以下内容。
 
 - `kubeconfig` 为内联 JSON 对象，包含一个上下文、一个集群和一个最小权限用户。集群 `certificate-authority-data` 使用 Base64 编码的 CA 证书，用户使用受限令牌。禁止引入本地文件、插件和代理。
 - `ca` 是网关控制端的 CA，`certificate` 和 `key` 是核心发起双向 TLS 连接的客户端证书链与匹配私钥。控制通道使用 TLS 1.3。
