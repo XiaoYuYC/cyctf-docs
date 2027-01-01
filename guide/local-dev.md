@@ -64,4 +64,20 @@ go test ./...
 (cd web && npm test && npm run check)
 ```
 
-前端检查依赖已安装的 `web/node_modules`。修改接口后还需核对[API 契约和表单](../ops/api.md)。
+前端使用 React 19、TypeScript、Vite 和 Tailwind CSS v4。单元测试与类型检查依赖已安装的 `web/node_modules`，不需要浏览器。修改接口后还需核对[API 契约和表单](../ops/api.md)。
+
+## 浏览器回归
+
+使用独立的本地空库创建演示赛，保持上文的核心服务运行。测试会登录合成账号、接管答题设备并提交测试答案，只能使用可丢弃的演示环境。不要提供真实账号或将 `demo.json` 放入源码目录。
+
+在另一终端从源码根目录执行以下命令。已有 Chromium 时，可将 `CYCTF_E2E_CHROMIUM` 设为其可执行文件的绝对路径，省略浏览器安装。
+
+```bash
+cd web
+npx playwright install chromium
+export CYCTF_E2E_DEMO="${TIDE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/tide-dev}/demo.json"
+export CYCTF_E2E_ORIGIN=http://127.0.0.1:24680
+npm run test:e2e
+```
+
+通过 HTTPS 演练入口检查 Nginx 时，将 `CYCTF_E2E_ORIGIN` 设为 `https://127.0.0.1:24681`，同时将 `CYCTF_E2E_DEMO` 指向该演练环境的 `exercise/demo.json`。测试检查内容安全策略、外部请求、手机布局、键盘操作、断线与权限变化。测试结束后按对应环境的说明停止服务。
