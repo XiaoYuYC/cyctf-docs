@@ -58,11 +58,19 @@ PGDATABASE=contest
 
 首次建库后请沿用原 `PGDATABASE`。变更来源或端口后，按下文重建服务并用新地址校验证书。
 
-镜像内置的 `config.json` 为 `{}`。如已挂载自定义文件，升级前请移除其中的站点来源和库名，否则核心会拒绝启动。其余 16 个可选字段见[配置参考](../config/config-json.md)。
+### 可选的核心配置
+
+镜像内置 `{}`，默认不需要配置文件。需要真实邮件或动态题时，只需给 `core` 增加一份只读 `config.json`。从[完整示例](../config/config-json.md)中选取需要的字段，直接填写 `mail.accounts` 或 `arena`，无需再挂载邮件、集群或私钥文件。
+
+1. 在编排目录创建文件，确认核心用户 `65531:65532` 可读，建议权限 `0400`。不要将实际配置写入仓库或镜像。
+2. 取消 `core.volumes` 下 `./config.json:/etc/cyctf/config.json:ro` 的注释，保留原有 `./data/` 挂载。
+3. 首次部署按上文启动。已启动时执行 `docker compose up -d --force-recreate core edge`，再核对健康状态。
+
+内置数据库建议留空两个口令和 KEK，复用自动生成的凭据。升级时从旧 JSON 删除站点来源、库名和所有 `*File` 字段，核对原数据库口令及 KEK。只读挂载检查、邮件默认限额和凭据保管方式见[密钥与邮件](../config/secrets-and-tls.md)。
 
 ## 4. 可选的演示赛
 
-仅在回环来源、没有挂载真实 SMTP 或靶机配置的空库中执行一次。
+仅在回环来源、未启用真实 SMTP 或靶机调度的空库中执行一次。
 
 ```bash
 docker compose exec -T core /core demo

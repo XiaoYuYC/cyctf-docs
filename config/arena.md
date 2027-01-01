@@ -1,6 +1,6 @@
 # 独立靶机与网关
 
-动态题容器只在独立靶机侧运行。主站处理身份、配额和调度，选手的题目连接直接到 `cmd/gateway`。`arena.configFile` 为空时不连接靶机。填写后须向核心只读挂载私有配置和控制材料，配置受限的调度网络。
+动态题容器只在独立靶机侧运行。主站处理身份、配额和调度，选手的题目连接直接到 `cmd/gateway`。`arena` 省略或为空对象时不连接靶机。启用时把调度信息和控制材料直接填入核心只读 `config.json`，并开放受限的调度网络。
 
 ## 组件与权限
 
@@ -47,7 +47,11 @@ python3 -IB scripts/capacity.py plan --tcp-ports 1 < "$INVENTORY"
 bin/core arena-plan < "$INVENTORY"
 ```
 
-核心使用 `arena.configFile` 指定的私有 JSON 文件，权限 `0400`，最大 64 KiB。除与批准清单相同的 `nodes`、`images` 外，还要提供 `kubeconfig`、`key`、`certificate`、`ca` 和 `signingKey` 的容器内路径。前者应是最小权限的 JSON kubeconfig，只包含一个上下文、一个集群和一个用户。其余文件用于控制通道的双向 TLS 和路由签名，路由签名私钥与 TLS 私钥应分别保管。
+将核准的 `nodes` 和 `images` 写入 `config.json` 的 `arena` 对象。上述清单只供规划与审核，核心运行时无需挂载清单文件。按[配置字段表](./config-json.md)补齐以下内容。
+
+- `kubeconfig` 为内联 JSON 对象，包含一个上下文、一个集群和一个最小权限用户。集群 `certificate-authority-data` 使用 Base64 编码的 CA 证书，用户使用受限令牌。禁止引入本地文件、插件和代理。
+- `ca` 是网关控制端的 CA，`certificate` 和 `key` 是核心发起双向 TLS 连接的客户端证书链与匹配私钥。控制通道使用 TLS 1.3。
+- `signingKey` 使用独立的 Ed25519 签名私钥，编码为 PKCS#8 PEM。四个 PEM 字段都直接填写文本，在 JSON 字符串内用 `\n` 表示换行。不要给网关或题目容器挂载这份配置。
 
 按实际容量准备独立靶机。变更节点或镜像后更新调度配置及策略，逐题重验试解、资源占用与回收。Nginx 加载主页面时通过不携带浏览器凭据的内部请求获取核心的内容安全策略（CSP）。核心只在本站之外增加已配置的 HTTPS 网关域名后缀。自备反向代理时须保留该策略。
 

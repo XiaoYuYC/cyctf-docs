@@ -1,6 +1,13 @@
 # 密钥、邮件与 TLS
 
-`config.json` 只记录路径，`.env` 只放非敏感参数。密钥和私钥不会随部署包或镜像分发。
+核心只需一份只读 [`config.json`](./config-json.md)。`.env` 只放非敏感参数。实际配置可能直接包含主密钥、数据库口令、SMTP 账号和集群身份，须限制访问并加密备份，严禁提交、打印或打入镜像。
+
+## 自定义凭据
+
+- 将 `./config.json:/etc/cyctf/config.json:ro` 仅挂载给 `core`，建议由 `65531:65532` 持有，权限 `0400`。文件最大 256 KiB，不能使用符号链接、多硬链接或组和其他用户可写的文件。
+- `security.kek` 可填 32 字节非零随机密钥的 64 位十六进制编码。此时核心校验配置所在挂载的 `ST_RDONLY` 标记，只改文件权限不够。留空则读取 `/run/tide/kek`，也须只读挂载。
+- `database.runtimePassword` 和 `database.schemaPassword` 分别用于常驻服务和独立迁移命令。省略或留空时读取 `/run/tide/runtime` 或 `/run/tide/schema`，只使用当前角色。回退文件由运行用户持有，权限 `0400`。
+- 根目录 Compose 推荐保留默认值。自定义数据库口令不会更改数据库角色，改填或清空 KEK 也不会转换旧数据。务必保留能解开原数据的密钥。
 
 <a name="exercise-files"></a>
 
@@ -46,25 +53,33 @@ docker compose exec -T edge cat /run/tide/tls.crt |
 
 ## SMTP 与 STARTTLS {#smtp}
 
-`mail.smtpFile` 留空时仅使用本机测试邮箱。需要真实投递时，单独只读挂载 SMTP 账号文件并填写容器内路径，例如宿主机 `core/smtp.json` 对应容器内 `/run/tide/smtp.json`。该文件由核心运行用户所有，权限 `0400`，最大 64 KiB，顶层是包含 1 至 50 个账号对象的 JSON 数组。
+`mail.accounts` 缺省或为 `[]` 时使用本机测试邮箱。启用真实邮件时，按[字段表](./config-json.md)填写 1 至 50 个账号。下面展示单账号的最小结构，保留域名和空口令只供说明，启用前须替换为服务商实际提供的值。
 
-| 账号字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `host`、`port` | 字符串、整数 | 提供 STARTTLS 的主机名及端口，端口范围 1 至 65535，主机名不含协议或端口 |
-| `from` | 字符串 | 服务商允许使用的发件邮箱 |
-| `login`、`password` | 字符串 | 仅在外部文件中配置，使用服务商提供的账号和专用授权凭据 |
-| `provider` | 字符串 | 可选。默认按主机名归组，同一主机不能分配多个服务商标识 |
-| `accountPerMinute` | 正整数 | 单账号的每分钟发送上限 |
-| `providerPerMinute` | 正整数 | 同一服务商的共享上限，各账号保持一致 |
-| `domainPerMinute` | 正整数 | 收件域名的共享上限，所有账号保持一致 |
+```json
+{
+  "mail": {
+    "accounts": [
+      {
+        "host": "smtp.example.invalid",
+        "port": 587,
+        "from": "sender@example.invalid",
+        "login": "sender@example.invalid",
+        "password": ""
+      }
+    ]
+  }
+}
+```
+
+默认每分钟每账号最多 10 封、同一服务商合计 30 封、同一收件域合计 20 封。`provider` 缺省时使用 SMTP 主机名归组。同一服务商的限额必须一致，所有账号的收件域限额也必须一致。
 
 核心先建立 SMTP 连接，要求服务端声明 STARTTLS。升级后以 TLS 1.2 或更高版本核验证书链和主机名，再使用 AUTH PLAIN。应选择服务商明确支持 STARTTLS 的端口。仅支持隐式 TLS 的端口不能替代这一流程。正式部署时请为 SMTP 配置受限的网络出口。
 
-以下命令由文件所有者执行，`TIDE_SMTP` 指向当前主机可读的绝对路径。第一条只检查本地首个账号的格式。第二条仅用于获准的发信测试，需交互确认本人收件地址和发送意图。
+在源码根目录由文件所有者执行以下命令。将 `TIDE_CONFIG` 设为宿主机上的配置文件绝对路径，探测工具要求文件权限为 `0400`。第一条只检查本地首个账号的格式。第二条仅用于获准的发信测试，需交互确认本人收件地址和发送意图。
 
 ```bash
-python3 -ISB scripts/mail_probe.py "$TIDE_SMTP"
-python3 -ISB scripts/mail_probe.py --send-self "$TIDE_SMTP"
+python3 -ISB scripts/mail_probe.py "$TIDE_CONFIG"
+python3 -ISB scripts/mail_probe.py --send-self "$TIDE_CONFIG"
 ```
 
 服务端接受邮件后仍要核对收件箱。发送结果不明时先查回执，不要反复发送。

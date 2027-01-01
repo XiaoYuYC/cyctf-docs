@@ -10,8 +10,8 @@
 
 | 需求 | 配置 |
 | --- | --- |
-| 真实发信 | 填写 `mail.smtpFile`。留空时使用本机测试邮箱 |
-| 动态题实例 | 填写 `arena.configFile` 并部署独立靶机。留空时仅提供无环境题 |
+| 真实发信 | 填写 `mail.accounts`。留空时使用本机测试邮箱 |
+| 动态题实例 | 填写 `arena` 并部署独立靶机。留空时仅提供无环境题 |
 | HTTPS 会话 | 将 `TIDE_ORIGIN` 设为浏览器实际访问的 HTTPS 来源，核心自动设置 Secure Cookie |
 | 附件分流 | `server.accel` 开启时由 Nginx 接管下载，关闭时由核心直传 |
 

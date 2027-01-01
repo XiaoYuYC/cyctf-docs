@@ -10,7 +10,7 @@
 
 ## 单文件部署的停机备份与迁移 {#compose-data}
 
-1. 停止写入，在原目录执行 `docker compose down`，确认数据库已停止。保留原编排、镜像版本、可选的 `.env`、`config.json` 及外部挂载材料。
+1. 停止写入，在原目录执行 `docker compose down`，确认数据库已停止。保留原编排、镜像版本、可选的 `.env`、`config.json` 及外部挂载材料。若使用内联凭据，须加密保存同一恢复点的 `config.json`，仅保留 `./data/keys` 无法恢复被覆盖的 KEK。
 2. 将 `./data/db`、`./data/keys`、`./data/tls`、`./data/state`、`./data/files` 作为一个整体备份。保留隐藏文件（含 `db/.materials`）、数字属主、组和权限。备份含数据库口令、KEK 及私钥，须加密并限制访问。不要直接复制运行中的数据库目录。
 3. 在独立目录恢复整套文件，核对[目录权限](../config/secrets-and-tls.md#exercise-files)和库名，再用配套镜像启动。确认三个服务健康，核对原有站点记录和附件后才恢复写入。
 

@@ -11,28 +11,39 @@ const reference = read('config/config-json.md')
 const snippet = reference.match(/^```json\n([\s\S]*?)\n```$/m)
 assert.ok(snippet, '配置页缺少完整的 JSON 代码块')
 const example = JSON.parse(snippet[1])
-// 16 个 JSON 字段均可省略。能否显式清空由字段本身的校验规则决定。
+// 核对必填规则与可用的环境变量。公开示例中的凭据必须留空。
 const nonEmpty = '可选（有默认值，不可设空）'
+const arenaRequired = '启用时必填'
 const requirements = {
-  'server.addr': nonEmpty,
-  'server.accel': '可选',
-  'server.web': '可选',
-  'storage.home': nonEmpty,
-  'storage.files': nonEmpty,
-  'storage.trustedFiles': '可选',
-  'database.host': nonEmpty,
-  'database.port': nonEmpty,
-  'database.sslMode': '可选', // 用 disable 关闭，空字符串无效。
-  'database.runtimeUser': nonEmpty,
-  'database.runtimePasswordFile': nonEmpty,
-  'database.schemaUser': nonEmpty,
-  'database.schemaPasswordFile': nonEmpty,
-  'security.kekFile': nonEmpty,
-  'mail.smtpFile': '可选',
-  'arena.configFile': '可选'
+  'server.addr': [nonEmpty, 'TIDE_ADDR'],
+  'server.accel': ['可选', 'TIDE_ACCEL'],
+  'server.web': ['可选', 'TIDE_WEB'],
+  'storage.home': [nonEmpty, 'TIDE_HOME'],
+  'storage.files': [nonEmpty, 'TIDE_FILES'],
+  'storage.trustedFiles': ['可选', 'TIDE_TRUSTED_FILES'],
+  'database.host': [nonEmpty, 'PGHOST'],
+  'database.port': [nonEmpty, 'PGPORT'],
+  'database.sslMode': [nonEmpty, 'PGSSLMODE'],
+  'database.runtimeUser': [nonEmpty, 'PGUSER'],
+  'database.runtimePassword': ['可选', '—'],
+  'database.schemaUser': [nonEmpty, 'PGUSER'],
+  'database.schemaPassword': ['可选', '—'],
+  'security.kek': ['可选', '—'],
+  'mail.accounts': ['可选', '—'],
+  'arena.nodes': [arenaRequired, '—'],
+  'arena.images': [arenaRequired, '—'],
+  'arena.kubeconfig': [arenaRequired, '—'],
+  'arena.ca': [arenaRequired, '—'],
+  'arena.certificate': [arenaRequired, '—'],
+  'arena.key': [arenaRequired, '—'],
+  'arena.signingKey': [arenaRequired, '—']
 }
 const names = Object.keys(requirements).sort()
-assert.equal(names.length, 16, 'JSON 配置应包含 16 个可选字段')
+const emptyValues = {
+  'database.runtimePassword': '', 'database.schemaPassword': '', 'security.kek': '',
+  'mail.accounts': [], 'arena.nodes': [], 'arena.images': [], 'arena.kubeconfig': {},
+  'arena.ca': '', 'arena.certificate': '', 'arena.key': '', 'arena.signingKey': ''
+}
 
 function exampleFields(config, source) {
   assert.ok(!Object.hasOwn(config.server ?? {}, 'origin') && !Object.hasOwn(config.database ?? {}, 'name'),
@@ -43,6 +54,11 @@ function exampleFields(config, source) {
     return Object.entries(values).map(([name, value]) => [`${section}.${name}`, value])
   })
   assert.deepEqual(fields.map(([name]) => name).sort(), names, `${source} 与必填规则的字段不一致`)
+  for (const [name, value] of fields) {
+    if (Object.hasOwn(emptyValues, name)) {
+      assert.ok(isDeepStrictEqual(value, emptyValues[name]), `${source} 的 ${name} 必须留空`)
+    }
+  }
   return fields
 }
 const fields = exampleFields(example, 'JSON 示例')
@@ -61,20 +77,68 @@ function tableRows(header, count) {
 
 const table = new Map()
 for (const line of tableRows('| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |', 6)) {
-  const row = line.match(/^\| `([a-z][\w.]*)` \| (字符串数组|字符串|布尔值|整数) \| ([^|]+) \| `[^`]+` \| `([A-Z0-9_]+)` \| [^|]+ \|$/)
-  assert.ok(row, `配置字段行格式不符 ${line}`)
-  const [, name, type, requirement, env] = row
+  const row = line.match(/^\| `([a-z][\w.]*)` \| (字符串数组|对象数组|对象|字符串|布尔值|整数) \| ([^|]+) \| `([^`]+)` \| `([A-Z0-9_]+|—)` \| [^|]+ \|$/)
+  assert.ok(row, '配置字段行格式不符')
+  const [, name, type, requirement, defaultValue, env] = row
   assert.ok(!table.has(name), `配置字段重复 ${name}`)
-  assert.equal(requirement, requirements[name], `是否必填标注不符 ${name}`)
-  assert.ok(env !== 'TIDE_ORIGIN' && env !== 'PGDATABASE', `环境变量 ${env} 不对应 JSON 字段`)
-  table.set(name, type)
+  assert.deepEqual([requirement, env], requirements[name], `必填规则或环境变量不符 ${name}`)
+  table.set(name, { type, defaultValue })
 }
 assert.deepEqual([...table.keys()].sort(), names, '配置字段缺失或多余')
 for (const [name, value] of fields) {
-  const type = Array.isArray(value) && value.every(item => typeof item === 'string') ? '字符串数组'
-    : Number.isInteger(value) ? '整数' : { string: '字符串', boolean: '布尔值' }[typeof value]
-  assert.equal(table.get(name), type, `配置类型不符 ${name}`)
+  const type = ['mail.accounts', 'arena.nodes'].includes(name) ? '对象数组'
+    : Array.isArray(value) && value.every(item => typeof item === 'string') ? '字符串数组'
+      : Number.isInteger(value) ? '整数' : { string: '字符串', boolean: '布尔值', object: '对象' }[typeof value]
+  const defaultValue = typeof value === 'string' && value ? value : JSON.stringify(value)
+  assert.ok(isDeepStrictEqual(table.get(name), { type, defaultValue }), `配置类型或默认值不符 ${name}`)
 }
+
+// 核对每个数组元素和 kubeconfig 对象的字段，避免只检查空示例。
+const groups = {
+  'mail.accounts[]': {
+    字符串: ['host', 'from', 'login', 'password', 'provider'],
+    整数: ['port'],
+    正整数: ['accountPerMinute', 'providerPerMinute', 'domainPerMinute']
+  },
+  'arena.nodes[]': {
+    字符串: ['id', 'domain', 'tcpHost', 'namespace', 'kubeNode', 'control', 'podCIDR', 'gatewaySource'],
+    整数数组: ['targets'],
+    整数: ['firstPort', 'lastPort', 'slots', 'poolMiB']
+  },
+  'arena.kubeconfig': {
+    字符串: ['kind', 'apiVersion', 'current-context', 'contexts[].name', 'contexts[].context.cluster',
+      'contexts[].context.user', 'contexts[].context.namespace', 'clusters[].name', 'clusters[].cluster.server',
+      'clusters[].cluster.certificate-authority-data', 'users[].name', 'users[].user.token'],
+    对象数组: ['contexts', 'clusters', 'users'],
+    对象: ['contexts[].context', 'clusters[].cluster', 'users[].user']
+  }
+}
+const limits = { accountPerMinute: 10, providerPerMinute: 30, domainPerMinute: 20 }
+const optional = new Set(['provider', ...Object.keys(limits), 'contexts[].context.namespace'])
+const header = '| 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |'
+const nestedRows = tableRows(header, Object.keys(groups).length)
+let nestedCount = 0
+for (const [group, types] of Object.entries(groups)) {
+  const sections = reference.split(/^###? /m).filter(section => section.startsWith(group + ' · '))
+  assert.equal(sections.length, 1, `缺少或重复配置分组 ${group}`)
+  const rows = sections[0].split(/\n{2,}/).find(block => block.startsWith(header + '\n'))
+  assert.ok(rows, `缺少嵌套字段表 ${group}`)
+  const expected = new Map(Object.entries(types).flatMap(([type, keys]) => keys.map(key => [key, type])))
+  for (const line of rows.trimEnd().split('\n').slice(2)) {
+    const row = line.match(/^\| `([\w.[\]-]+)` \| ([^|]+) \| (必填|可选) \| ([^|]+) \|$/)
+    assert.ok(row, `嵌套字段行格式不符 ${group}`)
+    const [, key, type, required, detail] = row
+    assert.equal(type, expected.get(key), `字段重复、未知或类型错误 ${group}.${key}`)
+    assert.equal(required, optional.has(key) ? '可选' : '必填', `必填规则不符 ${group}.${key}`)
+    if (Object.hasOwn(limits, key)) {
+      assert.ok(detail.startsWith('默认 `' + limits[key] + '`'), `邮件限额默认值不符 ${key}`)
+    }
+    expected.delete(key)
+    nestedCount++
+  }
+  assert.equal(expected.size, 0, `嵌套字段缺失 ${group}`)
+}
+assert.equal(nestedCount, nestedRows.length, '嵌套字段表不完整')
 
 const hostVariables = tableRows('| 变量 | 是否必填 | 默认值 | 作用 |', 1).map(line => {
   const row = line.match(/^\| `([A-Z0-9_]+)` \| 可选 \| [^|]+ \| [^|]+ \|$/)
@@ -128,7 +192,7 @@ for (const file of pages) {
     }
   }
 }
-console.log(`已核对 ${pages.length} 个页面、${table.size} 个配置字段的类型与必填规则、${hostVariables.length} 个 Compose 宿主机参数`)
+console.log(`已核对 ${pages.length} 个页面、${table.size} 个配置字段和 ${nestedCount} 个嵌套字段的类型与必填规则、${hostVariables.length} 个 Compose 宿主机参数`)
 
 // 发布前确认部署路径下的静态页面和本地资源都能直接访问。
 if (process.argv.includes('--built')) {
