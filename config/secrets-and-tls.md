@@ -6,17 +6,17 @@
 
 ## 演练自动初始化 {#exercise-files}
 
-[单文件部署](../guide/quick-start.md)使用 Docker 命名卷。首次启动时，`db` 镜像准备各卷属主，用系统随机源生成彼此独立的数据库口令、KEK 和本站自签证书，再降权为 PostgreSQL 用户创建角色和表结构。只有数据库就绪后才会启动核心，入口等待核心健康。
+[单文件部署](../guide/quick-start.md)把五个宿主机目录挂载到容器。首次启动时，`db` 入口先确认五个目录都为空，再以 root 设置权限、随机生成各角色口令、KEK 和自签证书。入口随后通过 `gosu postgres` 降权，由 PostgreSQL 用户建库建表。数据库就绪后启动核心，入口服务等待核心健康。
 
-| 命名卷 | 内容 | 访问边界 |
+| 宿主机目录 | 内容 | 访问边界 |
 | --- | --- | --- |
-| `pgdata` | PostgreSQL 17 数据库、角色口令及配套卷校验信息 | 仅 `db` 挂载，数据库进程使用 `70:70` |
-| `keys` | `kek` 与 `runtime` | 核心 `65531:65532` 只读挂载到 `/run/tide`，无数据库所有者或结构账号口令 |
-| `tls` | `tls.crt`、`tls.key` 与 `listener.conf` | 入口 `65532:65532` 只读挂载到 `/run/tide` |
-| `state` | 核心运行状态 | 核心读写 `/var/lib/tide` |
-| `files` | 附件 | 核心读写 `/srv/files`，入口只读访问 |
+| `./data/db` | PostgreSQL 17 数据库、角色口令及校验文件 `.materials` | 仅 `db` 挂载，顶层目录 `0:70`、`0710`，数据库进程使用 `70:70` |
+| `./data/keys` | `kek` 与 `runtime` | `65531:65532`、`0700`，核心只读挂载到 `/run/tide` |
+| `./data/tls` | `tls.crt`、`tls.key` 与 `listener.conf` | `65532:65532`、`0700`，入口只读挂载到 `/run/tide` |
+| `./data/state` | 核心运行状态 | `65531:65532`、`0700`，核心读写 `/var/lib/tide` |
+| `./data/files` | 附件 | `65531:65532`、`0710`，核心读写 `/srv/files`，入口只读挂载 |
 
-`db` 初始化入口负责写入 `keys` 和 `tls`。降权后的数据库进程无权读取这两个私有目录。口令和 KEK 使用 32 字节随机数，编码为 64 位十六进制。凭据文件权限为 `0400`，私有目录为 `0700`。核心启动时独立检查 KEK 文件的属主、权限及只读挂载。
+`db` 通过 `/provision/core` 和 `/provision/edge` 写入凭据，通过 `/provision/state` 和 `/provision/files` 设置状态与附件目录的权限。降权后的数据库进程无权读取这四个目录。口令和 KEK 使用 32 字节随机数，编码为 64 位十六进制。凭据文件权限为 `0400`，核心启动时独立检查 KEK 文件的属主、权限及只读挂载。
 
 自签证书的使用者备用名称取自 `TIDE_ORIGIN`，有效期 365 天。同一主机名重建时复用有效证书。主机名改变或证书到期后，再启动数据库容器会用原私钥重签自签证书。可只读取公开证书进行验证。
 
@@ -25,13 +25,13 @@ docker compose exec -T edge cat /run/tide/tls.crt |
   curl -fsS --noproxy '*' --cacert /dev/stdin https://127.0.0.1:8443/api/v1/platform
 ```
 
-::: warning 保留整套卷
-`docker compose down` 保留命名卷。请勿使用 `down -v` 或单独替换某个凭据文件。数据库、密钥与证书不配套时，服务会停止初始化，避免覆盖原材料。恢复时使用同一环境的整套备份，并保留原项目名。
+::: warning 保留完整的 ./data/
+`docker compose down` 会保留这五个目录。请勿单独替换密钥、删除目录或递归修改属主。重启时如果凭据校验失败或状态、附件目录权限不符，数据库入口会停止。请核对挂载位置并从[同一份备份](../ops/backup-recovery.md#compose-data)恢复。
 :::
 
 ## 站点证书
 
-根目录入口在容器内监听 `8443`。HTTPS 来源使用 TLS 1.3。`db` 根据 `TIDE_ORIGIN` 生成入口的 `listener.conf`。使用可信 CA 签发的证书时，保留入口的 `tls` 卷，只给 `edge.volumes` 增加两个只读文件挂载。私钥仅供入口用户读取。不要把外部证书写回自动管理的卷。
+根目录入口在容器内监听 `8443`。HTTPS 来源使用 TLS 1.3。`db` 根据 `TIDE_ORIGIN` 生成入口的 `listener.conf`。使用可信 CA 签发的证书时，保留 `./data/tls:/run/tide:ro`，只给 `edge.volumes` 增加两个只读文件挂载。私钥仅供入口用户读取。不要把外部证书写回自动管理的 `./data/tls`。
 
 ```yaml
 - /etc/cyctf/tls/fullchain.pem:/run/tide/tls.crt:ro

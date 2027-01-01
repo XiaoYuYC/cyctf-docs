@@ -6,7 +6,7 @@
 
 从已获授权的平台源码仓库根目录下载 `docker-compose.yml`，或向部署负责人索取该文件，放入一个独立的空目录。使用固定版本的镜像时，请选择对应标签或提交中的编排文件。
 
-无需克隆仓库、编写 `.env`、复制 `config.json` 或设置文件属主。已有旧库的站点请保留原编排、数据和密钥，空目录启动不会自动迁移旧版宿主机数据。
+无需克隆仓库、编写 `.env`、复制 `config.json`、运行脚本或手工创建目录。请选择支持 Linux 文件属主和权限的本地文件系统，限制其他用户访问部署目录。已有站点请先阅读[备份与迁移](../ops/backup-recovery.md#compose-data)，避免在空目录中启动新库。
 
 ## 2. 启动服务
 
@@ -17,7 +17,7 @@ docker compose pull
 docker compose up -d
 ```
 
-首次启动自动生成[随机口令、KEK 和回环证书](../config/secrets-and-tls.md#exercise-files)，创建 PostgreSQL 角色并导入空库结构。`docker compose ps` 中三个服务都应显示 `healthy`。
+Compose 会在编排文件旁自动创建 `./data/db`、`./data/keys`、`./data/tls`、`./data/state` 和 `./data/files`。首次启动时数据库入口设置目录权限，生成[随机口令、KEK 和回环证书](../config/secrets-and-tls.md#exercise-files)，创建 PostgreSQL 角色并导入空库结构。等待 `docker compose ps` 中三个服务均显示 `healthy`。
 
 | 服务 | 镜像 | 就绪条件 |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ docker compose exec -T edge cat /run/tide/tls.crt |
 
 ## 自定义站点
 
-不提供 `.env` 时使用上述默认值。需要改动时，可以将源码中的 `.env.example` 复制为 `.env`，也可以在编排目录直接新建 `.env`。例如在全新的空卷中使用域名和自选库名。
+不提供 `.env` 时使用上述默认值。需要改动时，可以将源码中的 `.env.example` 复制为 `.env`，也可以在编排目录直接新建 `.env`。例如，新站点可在首次启动前配置域名和库名。
 
 ```dotenv
 TIDE_BIND_HOST=127.0.0.1
@@ -61,25 +61,25 @@ PGDATABASE=contest
 docker compose exec -T core /core demo
 ```
 
-合成账号保存在 `state` 卷的 `/var/lib/tide/demo.json`。请在私有环境使用，不要将内容发到共享终端或提交至仓库。需要直接在宿主机上调试时，可选择[本地开发流程](./local-dev.md)。
+合成账号保存在宿主机 `./data/state/demo.json`，对应核心容器的 `/var/lib/tide/demo.json`。请在私有环境使用，不要将内容发到共享终端或提交至仓库。需要直接在宿主机上调试时，可选择[本地开发流程](./local-dev.md)。
 
 ## 停止与重建
 
-保持项目名和编排目录一致，以下命令会复用已有命名卷及其数据。
+在原编排目录执行以下命令，重建的容器会复用 `./data/` 中的数据库、口令、KEK、有效证书、运行状态和附件。
 
 ```bash
 docker compose down
 docker compose up -d
 ```
 
-::: warning 请保留命名卷
-`docker compose down -v` 会删除数据库、核心密钥、证书、运行状态与附件。目录改名或改变 `COMPOSE_PROJECT_NAME` 可能选中全新的卷。已有数据看似消失时，先核对原项目名，不要删除旧卷。
+::: warning 每个站点使用独立目录
+`docker compose down` 会保留宿主机上的 `./data/`。改变 `COMPOSE_PROJECT_NAME` 不会切换数据目录，禁止两个项目同时使用同一份数据库。搬迁站点时先停机，连同编排文件一起保留完整的 `./data/`。
 :::
 
 | 现象 | 处理方式 |
 | --- | --- |
 | 拉取失败 | 核对 CCR 登录状态、镜像读取权限和网络连通性 |
-| 数据库无法就绪 | 查看 `docker compose logs --tail=30 db`。若提示卷不匹配，请恢复同一环境的原卷，不要重新生成 KEK |
+| 数据库无法就绪 | 查看 `docker compose logs --tail=30 db`。核对五个目录的属主、权限和来源。凭据不配套时恢复同一环境的完整备份，不要重新生成 KEK |
 | 核心无法就绪 | 查看 `docker compose logs --tail=30 core`，检查镜像版本是否配套、自定义配置是否可读、数据库名与角色是否正确、KEK 是否只读挂载 |
 | 入口打不开 | 确认宿主机端口空闲、访问地址与映射端口一致，并使用当前入口的证书 |
 

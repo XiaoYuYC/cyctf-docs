@@ -28,7 +28,7 @@ flowchart TB
         edge["Nginx · HTTPS 入口"]
         core["Go 核心 · API 与判题"]
         db[("PostgreSQL 17")]
-        files[("附件卷")]
+        files[("共享附件目录")]
         backup["加密全备与 WAL 归档"]
         edge -->|"API / SSE"| core
         core -->|"单写者定序"| db

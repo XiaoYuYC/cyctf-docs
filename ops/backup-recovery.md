@@ -3,8 +3,18 @@
 一次可用的恢复需要同一时间线上的数据库基础备份、连续 WAL、附件和配置。先选定恢复点，再确认每一项是否能恢复到那里。
 
 ::: warning 区分两套编排
-根目录 `docker-compose.yml` 使用基于 PostgreSQL 17 的演练镜像和 Docker 命名卷，未启用连续归档，也未装入 `/tide-backup`。它不会自动生成加密全备。要在本机验证以下流程，请使用 `scripts/lab init-protected` 初始化的独立演练栈。
+根目录 `docker-compose.yml` 将 PostgreSQL 17 和站点文件保存在 `./data/`。它未启用连续归档，也未装入 `/tide-backup`，不会自动生成加密全备。要在本机验证加密全备与 WAL 归档，请使用 `scripts/lab init-protected` 初始化的独立演练栈。
 :::
+
+<a name="compose-data"></a>
+
+## 单文件部署的停机备份与迁移 {#compose-data}
+
+1. 停止写入，在原目录执行 `docker compose down`，确认数据库已停止。保留原编排、镜像版本、可选的 `.env`、`config.json` 及外部挂载材料。
+2. 将 `./data/db`、`./data/keys`、`./data/tls`、`./data/state`、`./data/files` 作为一个整体备份。保留隐藏文件（含 `db/.materials`）、数字属主、组和权限。备份含数据库口令、KEK 及私钥，须加密并限制访问。不要直接复制运行中的数据库目录。
+3. 在独立目录恢复整套文件，核对[目录权限](../config/secrets-and-tls.md#exercise-files)和库名，再用配套镜像启动。确认三个服务健康，核对原有站点记录和附件后才恢复写入。
+
+**从旧版命名卷切换时**，先用原编排停机，勿加 `-v`。核对所属项目，将 `pgdata` 卷的完整内容恢复到 `./data/db`，其余 `keys`、`tls`、`state`、`files` 分别恢复到 `./data/` 下的同名目录，保留每个卷根目录的权限。完成迁移前不要在新目录启动服务，空目录会直接建新库。保留旧卷和原编排，若核对失败，在接受新写入前停掉新站点并用旧环境回滚。
 
 ## 需要保管的内容
 

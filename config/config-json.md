@@ -68,8 +68,8 @@
 
 | 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
 | --- | --- | --- | --- | --- | --- |
-| `storage.home` | 字符串 | 可选（有默认值，不可设空） | `/var/lib/tide` | `TIDE_HOME` | 核心私有状态目录，对应 `state` 卷 |
-| `storage.files` | 字符串 | 可选（有默认值，不可设空） | `/srv/files` | `TIDE_FILES` | 附件目录。核心读写、入口只读，两者须指向同一卷 |
+| `storage.home` | 字符串 | 可选（有默认值，不可设空） | `/var/lib/tide` | `TIDE_HOME` | 核心私有状态目录，根目录 Compose 对应 `./data/state` |
+| `storage.files` | 字符串 | 可选（有默认值，不可设空） | `/srv/files` | `TIDE_FILES` | 附件目录。核心读写、入口只读，二者共享 `./data/files` |
 | `storage.trustedFiles` | 字符串数组 | 可选 | `[]` | `TIDE_TRUSTED_FILES` | 用 `[]` 清空可信附件主机列表。环境变量用英文逗号分隔。填写主机名或 IP，不写 URL 或路径 |
 
 ## database · PostgreSQL
@@ -117,17 +117,17 @@
 
 ## Compose 宿主机参数
 
-只下载 `docker-compose.yml` 即可启动。数据库镜像只在空卷首次启动时建库建表，核心仅挂载运行账号口令和 KEK。Compose 将站点来源和库名同时传给数据库初始化入口与核心，优先于 JSON。
+只下载 `docker-compose.yml` 即可启动。Compose 自动创建[五个数据目录](./secrets-and-tls.md#exercise-files)。数据库镜像只在首次空目录启动时建库建表。核心从 `./data/keys` 只读挂载运行账号口令和 KEK。Compose 将站点来源和库名同时传给数据库初始化入口与核心，优先于 JSON。
 
 | 变量 | 是否必填 | 默认值 | 作用 |
 | --- | --- | --- | --- |
-| `COMPOSE_PROJECT_NAME` | 可选 | 部署目录名 | 更改项目名会选择另一套卷 |
+| `COMPOSE_PROJECT_NAME` | 可选 | 部署目录名 | 标识 Compose 项目，修改它不会改变 `./data/` 的位置 |
 | `TIDE_BIND_HOST` | 可选 | `127.0.0.1` | 端口绑定的宿主机地址。仅在需要时开放指定接口 |
 | `TIDE_HTTPS_PORT` | 可选 | `8443` | 发布到宿主机的端口，容器内始终为 `8443` |
 | `TIDE_ORIGIN` | 可选 | `https://127.0.0.1:8443` | Compose 自动提供 `server.origin` 所需的来源，默认跟随映射端口。显式配置时填写浏览器实际来源，含非默认端口 |
-| `PGDATABASE` | 可选 | `tide_exercise` | 新建库名。与数据卷中已创建的库保持一致，修改此值不会重命名库 |
+| `PGDATABASE` | 可选 | `tide_exercise` | 新建库名。与 `./data/db` 中已创建的库保持一致，修改此值不会重命名库 |
 
-可选的 `.env` 只填写需要的变量，禁止放入口令、私钥或 KEK。变更站点来源后用 `docker compose down` 和 `docker compose up -d` 重建服务，保留原项目名和命名卷。
+可选的 `.env` 只填写需要的变量，禁止放入口令、私钥或 KEK。变更站点来源后在原目录用 `docker compose down` 和 `docker compose up -d` 重建服务，保留完整的 `./data/`。
 
 ## 可选的自定义 config.json
 
