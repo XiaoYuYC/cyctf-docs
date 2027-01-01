@@ -65,7 +65,7 @@ PGDATABASE=tide_exercise
 2. 取消 `core.volumes` 下 `./config.json:/etc/cyctf/config.json:ro` 的注释，保留原有 `./data/` 挂载。
 3. 首次部署按上文启动。已启动时执行 `docker compose up -d --force-recreate core edge`，再核对健康状态。
 
-动态题由 `arena.type` 选择驱动。默认关闭。单机试解选 `docker`，配置 `arena.docker` 并使用受限 Socket Proxy 或显式挂载本机 Socket。根目录 Compose 默认没有此权限。使用私有仓库 manifest 摘要预载相同镜像，确认旧实例全部释放后，将 `arena.type` 改为 `kubernetes` 并重启核心即可使用预先配置的独立靶机。见[操作步骤与风险](../config/arena.md)。
+动态题由 `arena.type` 选择驱动。默认关闭。单机试解选 `docker`，配置 `arena.docker` 并使用受限 Socket Proxy 或显式挂载本机 Socket。根目录 Compose 默认没有此权限。在后台填写镜像地址和容器端口，缺少镜像时按需拉取。建议用仓库 manifest 摘要固定版本，确认目标节点可用、旧实例全部释放后，将 `arena.type` 改为 `kubernetes` 并重启核心即可使用预先配置的独立靶机。见[操作步骤与风险](../config/arena.md)。
 
 内置数据库建议留空两个口令和 KEK，复用自动生成的凭据。升级时从旧 JSON 删除站点来源、库名和所有 `*File` 字段，核对原数据库口令及 KEK。只读挂载检查、邮件默认限额和凭据保管方式见[密钥与邮件](../config/secrets-and-tls.md)。
 

@@ -1,6 +1,6 @@
 # 靶机驱动与网关
 
-`arena.type` 决定调度方式。题目镜像白名单放在 `arena.images`，两种驱动共用。个人赛、团队赛、试解权限和判题规则保持一致。
+`arena.type` 决定调度方式。镜像、端口和资源要求跟随后台的题目版本保存。个人赛、团队赛、试解权限和判题规则保持一致。
 
 | `arena.type` | 适用场景 | 题目入口 |
 | --- | --- | --- |
@@ -8,9 +8,18 @@
 | `docker` | 受控单机搭建、试解可信模板 | HTTP 和裸 TCP 各占用一个独立宿主机端口 |
 | `kubernetes` | 正式对外赛推荐 | 独立 k3s 节点，HTTP 签名票据及网关 TCP 端口 |
 
-**可以先配节点，再登记镜像。** `arena.images` 可选，允许 0 至 256 项，摘要不能重复。其他必填项齐全时，省略该字段或填 `[]` 都能启动所选驱动。空名单会拒绝所有动态题实例，登记并预载获准镜像后才能试解。
+## 后台配置镜像与端口
 
-`arena.docker.targets` 和 `arena.kubernetes.nodes[].targets` 都按原始输入检查 1 至 64 个端口，每个端口须在 1024 至 65535 之间。可以任意排序和重复填写，加载时自动去重并升序排列。例如 `[9000, 8080, 8080]` 与 `[8080, 9000]` 等效。此规则只影响允许的端口集合，不改变题目自身的端口顺序。
+在「题库入库」或「本场临时题」中选择动态环境。无环境题不填镜像和端口。
+
+| 后台字段 | 设置 |
+| --- | --- |
+| `image` | 填完整镜像引用，最长 512 个字符。例如 `repo:tag`、`team/repo:tag`、`registry.example.org:5000/team/web:v1`。支持 `repo@sha256:摘要` 和 `repo:tag@sha256:摘要`，摘要为 64 位小写十六进制。不要填协议前缀、凭据、空白或单独的摘要 |
+| `ports` | 每题 1 至 8 项，协议选 `http` 或 `tcp`，容器目标端口为 1 至 65535 的整数，端口不能重复。第一个端口用于就绪检查 |
+
+容器可配置 22、80、443、8080 等端口。非 root 进程监听低端口依赖运行环境允许非特权端口绑定。若不支持，请改用高端口并同步修改题目服务和探针。`firstPort` 和 `lastPort` 仍限定宿主机对外端口池。
+
+驱动优先复用本地镜像。Docker 在找不到仓库引用时自动拉取，再核对镜像 ID 和配置。仅 Docker 允许用完整 `sha256:` 本机 ID 试解，缺失时不会拉取。Kubernetes 使用 `IfNotPresent`。私有仓库需要目标运行环境具备拉取权限，或提前按完整引用预载。平台不会把管理员终端的登录凭据交给引擎。请限制出题权限、核实镜像来源，正式赛推荐按 manifest 摘要固定版本，避免同一标签在不同节点命中不同缓存。
 
 ## 单机 Docker 试解
 
@@ -18,20 +27,20 @@
 直接挂载 Docker Socket 相当于授予核心宿主机高权限。端口对可达的客户端开放，HTTP 明文且没有网关票据。优先使用本机回环和可信镜像。远程试解需限制来源，使用与主站隔离的域名，避免共享主站 Cookie 或继承 HSTS。不要对公网开放 Docker API。
 :::
 
-1. 选定独占的端口段，避开站点、系统服务和其他站点用端口。预先将已审核镜像导入 Linux Docker Engine，需支持 API `v1.44`。驱动只检查本地镜像，不自动拉取。用 `docker image ls --digests 仓库名` 核对 `DIGEST` 列。
-2. 在[只读配置](./config-json.md)填入以下结构，并替换示例镜像。这里用全零摘要表示占位，不能直接运行。题库的 `imageDigest` 仅填写 `sha256:` 后的 64 位。服务协议和容器端口、内存、并发及 Flag 规则在后台配置。
+1. 准备支持 API `v1.44` 的 Linux Docker Engine。选定独占的端口段，避开站点、系统服务和其他站点用端口。
+2. 在[只读配置](./config-json.md)中填入以下结构。服务协议、容器端口、镜像、内存、并发及 Flag 规则在后台配置。
 3. 在 `core.volumes` 启用 `./config.json:/etc/cyctf/config.json:ro`。根据下文选择一种授权方式，再执行 `docker compose up -d --force-recreate core edge`。数据库保持原样。
 
 ```json
 {
   "arena": {
     "type": "docker",
-    "images": ["registry.example.invalid/training/web@sha256:0000000000000000000000000000000000000000000000000000000000000000"],
+
     "docker": {
       "publicHost": "127.0.0.1",
       "firstPort": 24000,
       "lastPort": 24031,
-      "targets": [8080, 9000],
+
       "slots": 4,
       "poolMiB": 1280
     }
@@ -39,7 +48,7 @@
 }
 ```
 
-**方式一，受限代理。** 将 `arena.docker.socket` 设为仅核心可达的 `http://socket-proxy:2375`。按策略限制网络查询与创建、本地镜像检查、受管容器列表、检查、创建、启动、停止和删除。禁用通用转发、拉取、构建、执行命令和宿主挂载。允许创建容器的代理还须检查请求体。关闭请求和响应正文日志，保护动态值。不要给核心额外挂载 Socket。
+**方式一，受限代理。** 将 `arena.docker.socket` 设为仅核心可达的 `http://socket-proxy:2375`。按策略限制网络查询与创建、本地镜像检查、受管容器列表、检查、创建、启动、停止和删除。按需拉取需允许 `POST /images/create`，仅接受 `fromImage` 指定的镜像，禁止导入任意地址或上传数据。禁用通用转发、构建、执行命令和宿主挂载。允许创建容器的代理还须检查请求体。关闭请求和响应正文日志，保护动态值。不要给核心额外挂载 Socket。
 
 **方式二，直连本机 Socket。** 仅限接受单机风险的管理员。取消根目录编排中 `core.group_add` 和 `core.volumes` 下 Socket 挂载这两行注释。在部署目录的 `.env` 设置 `DOCKER_GID` 为下列命令输出的数字。保持核心非 root，不要放宽宿主 Socket 的权限。
 
@@ -55,7 +64,7 @@ stat -c '%g' /var/run/docker.sock
 
 ## 赛前切换到 Kubernetes
 
-1. **提前固定同一镜像。** 单机阶段就在 `arena.images` 使用私有仓库的 manifest 引用，按同一摘要预载到 k3s 每个目标节点。仅供本机试验的镜像 ID 与仓库 manifest 摘要不能互换。
+1. **提前固定同一镜像。** 单机阶段就在后台填写仓库 manifest 引用，确保各 k3s 节点能拉取或已预载该镜像。仅供本机试验的镜像 ID 与仓库 manifest 摘要不能互换。
 2. **准备独立集群。** 按下文预先填好同一份 `config.json` 中的 `arena.kubernetes`。核对各题目标端口、容量、集群权限和网关。未选中的分组不连接控制面。
 3. **回收再切换。** 停止新申请，结束试解、撤回排队，确认旧实例已释放。只将 `arena.type` 从 `docker` 改为 `kubernetes`，在原部署目录执行 `docker compose restart core`。单文件只读挂载需确保容器读到更新后的文件。若编辑器原子替换了文件，执行 `docker compose up -d --force-recreate core edge`。
 4. **复核与收权。** 旧节点无未释放实例后会从容量表移除。确认新节点健康、HTTP 走 `/_ctf/open`、TCP 可用、能正常判题与回收。开赛前撤销 Docker 代理访问。使用直连时同时取消 Socket 挂载和附加组并重建服务，关闭旧端口段。
@@ -75,13 +84,13 @@ stat -c '%g' /var/run/docker.sock
 
 可从平台源码仓库根目录执行 `git submodule update --init -- templates`，或独立克隆[公开模板](https://github.com/XiaoYuYC/cyctf-challenge-templates)到 `templates/` 目录。模板与平台分开构建，`templates/` 不进入平台镜像或核心离线包。任选一个题目目录，连同 `.dockerignore` 复制到私有出题环境即可单独构建。题目目录内的 `docker-compose.yml` 仅用于本地演练。
 
-- HTTP 模板监听 `8080`，裸 TCP 模板监听 `9000`。将对应端口加入目标节点的 `targets`，在后台填写同一协议和目标端口。题目在后台配置的首个端口必须接受只连接即断开的 `tcpSocket` 探针。
-- 构建 `linux/amd64` 镜像，按审核后的完整引用预载到每台目标节点。Kubernetes 使用 `imagePullPolicy: Never`。镜像的默认入口必须能独立启动，不能依赖 Compose 覆盖命令、挂载额外文件或联网下载依赖。
-- 在目标 gVisor 环境复验 `65532:65532` 非 root、只读根、仅 `/tmp` 可写且上限 16 MiB、无出站和 256 或 512 MiB 内存档位。镜像更新后，同步核对节点清单、缓存与[后台题目版本](../ops/dynamic-flags.md)。
+- HTTP 模板监听 `8080`，裸 TCP 模板监听 `9000`。在后台填写服务实际使用的协议和目标端口。题目在后台配置的首个端口必须接受只连接即断开的 `tcpSocket` 探针。
+- 构建 `linux/amd64` 镜像，核实来源及拉取权限。Kubernetes 使用 `imagePullPolicy: IfNotPresent`。镜像的默认入口必须能独立启动，不能依赖 Compose 覆盖命令、挂载额外文件或联网下载依赖。
+- 在目标 gVisor 环境复验 `65532:65532` 非 root、只读根、仅 `/tmp` 可写且上限 16 MiB、无出站和 256 或 512 MiB 内存档位。镜像更新后，同步核对节点缓存与[后台题目版本](../ops/dynamic-flags.md)。
 
 ## 节点清单
 
-平台源码仓库的 `deploy/arena/inventory.example.json` 包含 `nodes` 和 `images`。模板中的保留域名和占位摘要只供阅读，不能直接用于正式题目。
+平台源码仓库的 `deploy/arena/inventory.example.json` 仅包含 `nodes`。使用前请将保留域名和示例值替换为实际节点参数。
 
 | `nodes` 中的字段 | 用途 |
 | --- | --- |
@@ -89,11 +98,10 @@ stat -c '%g' /var/run/docker.sock
 | `control` | 网关 HTTPS 控制地址，限定在授权管理网络 |
 | `domain`、`tcpHost` | 动态 HTTP 子域的父域与独立 TCP 主机名 |
 | `podCIDR`、`gatewaySource` | 工作负载 IPv4 网段与允许访问题目端口的网关来源 |
-| `targets` | 允许转发到的容器业务端口，任意顺序，自动去重并升序排列。对外端口由端口池分配 |
 | `firstPort`、`lastPort` | TCP 对外端口范围，含首尾端口 |
 | `slots`、`poolMiB` | 可调度槽位与实例内存池，不包含操作系统、k3s 和网关的预留资源 |
 
-`arena.images` 只列经过授权和审核的镜像引用，格式为仓库路径加 `@sha256:` 和 64 位小写十六进制 manifest 摘要。题目字段 `imageDigest` 只填摘要部分。核对每台目标节点上的缓存、摘要和实际运行用户，禁止把答案、凭据或站点私钥写进镜像。
+核对每台目标节点上的缓存、摘要和实际运行用户，禁止把答案、凭据或站点私钥写进镜像。
 
 ## 从清单到运行配置
 
@@ -106,7 +114,7 @@ python3 -IB scripts/capacity.py plan --tcp-ports 1 < "$INVENTORY"
 bin/core arena-plan < "$INVENTORY"
 ```
 
-将清单中的 `nodes` 写入 `arena.kubernetes.nodes`，`images` 写入共用的 `arena.images`。空名单生成的准入规则为 `c.image in []`，拒绝所有题目镜像。更新镜像或目标端口时，重新生成、审核并应用集群策略，同步更新核心配置并重启 `core`。
+将清单中的 `nodes` 写入 `arena.kubernetes.nodes`。升级时先回收旧实例，删除原配置和清单中的镜像列表、目标端口列表。重新生成、审阅并应用集群准入和网络策略。准入要求镜像非空且长度不超过 512，拉取策略为 `IfNotPresent`。`tide-from-gateway` 只允许来自 `gatewaySource/32` 的 TCP 1 至 65535 入站，须确认网络插件支持 `endPort`。网关只为已授权的题目端口建立路由。以后更换题目镜像或容器端口只需更新后台题目版本。
 
 下列控制字段均位于 `arena.kubernetes`。上述清单只供规划与审核，核心运行时无需挂载清单文件。按[配置字段表](./config-json.md)补齐以下内容。
 
@@ -114,7 +122,7 @@ bin/core arena-plan < "$INVENTORY"
 - `ca` 是网关控制端的 CA，`certificate` 和 `key` 是核心发起双向 TLS 连接的客户端证书链与匹配私钥。控制通道使用 TLS 1.3。
 - `signingKey` 使用独立的 Ed25519 签名私钥，编码为 PKCS#8 PEM。四个 PEM 字段都直接填写文本，在 JSON 字符串内用 `\n` 表示换行。不要给网关或题目容器挂载这份配置。
 
-按实际容量准备独立靶机。变更节点或镜像后更新调度配置及策略，逐题重验试解、资源占用与回收。Nginx 加载主页面时通过不携带浏览器凭据的内部请求获取核心的内容安全策略（CSP）。核心只在本站之外增加已配置的 HTTPS 网关域名后缀。自备反向代理时须保留该策略。
+按实际容量准备独立靶机。节点变更后更新调度配置及策略。题目换版后逐题复验试解、资源占用与回收。Nginx 加载主页面时通过不携带浏览器凭据的内部请求获取核心的内容安全策略（CSP）。核心只在本站之外增加已配置的 HTTPS 网关域名后缀。自备反向代理时须保留该策略。
 
 ## 估算槽位与内存
 

@@ -11,7 +11,7 @@
 
 按实际题单测量内存、磁盘、CPU 和出口，确定[可同时运行的实例数](../config/arena.md)。无环境题无需部署靶机。
 
-若前期使用单机 Docker，先禁止新申请并回收全部旧实例。共用相同的 `arena.images` 仓库 manifest 摘要，预先填好 `arena.kubernetes`。按[切换流程](../config/arena.md)修改 `arena.type` 并重启 `core`。检查旧容量记录已清除，网关签名授权、试解、计分和回收都正常。对外开放前撤销 Socket 或代理权限，确认单机端口不再开放。
+若前期使用单机 Docker，先禁止新申请并回收全部旧实例。在题目版本中使用同一仓库 manifest 引用，确认节点可拉取或已缓存，预先填好 `arena.kubernetes`。按[切换流程](../config/arena.md)修改 `arena.type` 并重启 `core`。检查旧容量记录已清除，网关签名授权、试解、计分和回收都正常。对外开放前撤销 Socket 或代理权限，确认单机端口不再开放。
 
 ## 建站前核对
 
@@ -26,7 +26,7 @@
 
 只通过环境变量设置 `TIDE_ORIGIN` 和 `PGDATABASE`。前者使用站点实际的 HTTPS 来源，后者使用目标库名。迁移与服务进程应连接同一个库。使用根目录 Compose 时可以在 `.env` 中提供这两项。
 
-采用 JSON 时，给核心挂载[单份只读配置](../config/config-json.md)。需要发信时填写 `mail.accounts`，对外动态题推荐 `arena.type` 使用 `kubernetes`，把批准的镜像写入 `arena.images`，在 `arena.kubernetes` 填写节点、kubeconfig 对象和 PEM 材料。站点证书只由宿主机反向代理使用，靶机网关保留自己的身份，二者都不应读取核心配置。
+采用 JSON 时，给核心挂载[单份只读配置](../config/config-json.md)。需要发信时填写 `mail.accounts`，对外动态题推荐 `arena.type` 使用 `kubernetes`，在后台按题目填写审核后的镜像地址与服务端口，在 `arena.kubernetes` 填写节点、kubeconfig 对象和 PEM 材料。站点证书只由宿主机反向代理使用，靶机网关保留自己的身份，二者都不应读取核心配置。
 
 运行账号口令和 KEK 可内联，也可使用默认只读凭据挂载。配置中的口令必须与数据库一致。独立迁移任务使用 `database.schemaPassword` 时，只在迁移期间提供该值，常驻服务配置应将其移除。不要把敏感材料放在镜像、环境变量或版本库中。
 

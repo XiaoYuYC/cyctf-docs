@@ -30,14 +30,13 @@ const requirements = {
   'security.kek': ['可选', '—'],
   'mail.accounts': ['可选', '—'],
   'arena.type': ['可选', '—'],
-  'arena.images': ['可选', '—'],
   'arena.docker': ['选择 docker 时必填', '—'],
   'arena.kubernetes': ['选择 kubernetes 时必填', '—']
 }
 const names = Object.keys(requirements).sort()
 const emptyValues = {
   'database.runtimePassword': '', 'database.schemaPassword': '', 'security.kek': '',
-  'mail.accounts': [], 'arena.type': '', 'arena.images': [],
+  'mail.accounts': [], 'arena.type': '',
   'arena.kubernetes': { nodes: [], kubeconfig: {}, ca: '', certificate: '', key: '', signingKey: '' }
 }
 
@@ -57,7 +56,7 @@ function exampleFields(config, source) {
   }
   assert.deepEqual(config.arena.docker, {
     socket: '/var/run/docker.sock', publicHost: '127.0.0.1', firstPort: 24000, lastPort: 24031,
-    targets: [8080, 9000], slots: 4, poolMiB: 1280, network: 'cyctf-challenges', runtime: ''
+    slots: 4, poolMiB: 1280, network: 'cyctf-challenges', runtime: ''
   }, `${source} 的单机示例必须是未启用的本机配置`)
   return fields
 }
@@ -82,9 +81,6 @@ for (const line of tableRows('| 字段 | 类型 | 是否必填 | JSON 默认值 
   const [, name, type, requirement, defaultValue, env] = row
   assert.ok(!table.has(name), `配置字段重复 ${name}`)
   assert.deepEqual([requirement, env], requirements[name], `必填规则或环境变量不符 ${name}`)
-  if (name === 'arena.images') {
-    assert.match(line, /0 至 256 项.*省略.*`\[\]`.*驱动正常启动.*不允许启动/, '空镜像名单须允许启动驱动并拒绝启动实例')
-  }
   table.set(name, { type, defaultValue })
 }
 assert.deepEqual([...table.keys()].sort(), names, '配置字段缺失或多余')
@@ -107,8 +103,7 @@ const groups = {
   },
   'arena.docker': {
     字符串: ['socket', 'publicHost', 'network', 'runtime'],
-    整数: ['firstPort', 'lastPort', 'slots', 'poolMiB'],
-    整数数组: ['targets']
+    整数: ['firstPort', 'lastPort', 'slots', 'poolMiB']
   },
   'arena.kubernetes': {
     字符串: ['ca', 'certificate', 'key', 'signingKey'],
@@ -117,7 +112,6 @@ const groups = {
   },
   'arena.kubernetes.nodes[]': {
     字符串: ['id', 'domain', 'tcpHost', 'namespace', 'kubeNode', 'control', 'podCIDR', 'gatewaySource'],
-    整数数组: ['targets'],
     整数: ['firstPort', 'lastPort', 'slots', 'poolMiB']
   },
   'arena.kubernetes.kubeconfig': {
@@ -146,9 +140,6 @@ for (const [group, types] of Object.entries(groups)) {
     const [, key, type, required, detail] = row
     assert.equal(type, expected.get(key), `字段重复、未知或类型错误 ${group}.${key}`)
     assert.equal(required, optional.has(key) ? '可选' : '必填', `必填规则不符 ${group}.${key}`)
-    if (key === 'targets') {
-      assert.match(detail, /1 至 64 .*1024 至 65535.*顺序任意.*可重复.*去重.*升序/, `目标端口规则不符 ${group}`)
-    }
     if (Object.hasOwn(limits, key)) {
       assert.ok(detail.startsWith('默认 `' + limits[key] + '`'), `邮件限额默认值不符 ${key}`)
     }
@@ -161,6 +152,17 @@ for (const [group, types] of Object.entries(groups)) {
   assert.equal(expected.size, 0, `嵌套字段缺失 ${group}`)
 }
 assert.equal(nestedCount, nestedRows.length, '嵌套字段表不完整')
+
+const arena = read('config/arena.md')
+const dockerExample = arena.match(/^```json\n([\s\S]*?)\n```$/m)
+assert.ok(dockerExample, '靶机页缺少 Docker 配置')
+const { publicHost, firstPort, lastPort, slots, poolMiB } = example.arena.docker
+assert.deepEqual(JSON.parse(dockerExample[1]), {
+  arena: { type: 'docker', docker: { publicHost, firstPort, lastPort, slots, poolMiB } }
+}, '靶机页 Docker 参数与配置示例不符')
+for (const text of ['`image`', '`ports`', '1 至 65535', '非特权端口绑定', 'IfNotPresent', 'gatewaySource/32']) {
+  assert.ok(arena.includes(text), `靶机页缺少 ${text} 的说明`)
+}
 
 const defaults = { PGDATABASE: 'tide_exercise', TIDE_ORIGIN: 'http://127.0.0.1:8080', TIDE_PORT: '8080' }
 const hostVariables = tableRows('| 变量 | 是否必填 | 默认值 | 作用 |', 1).map(line => {
