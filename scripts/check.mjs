@@ -11,15 +11,10 @@ const reference = read('config/config-json.md')
 const snippet = reference.match(/^```json\n([\s\S]*?)\n```$/m)
 assert.ok(snippet, '配置页缺少完整的 JSON 代码块')
 const example = JSON.parse(snippet[1])
-const fields = Object.entries(example).flatMap(([section, values]) => {
-  assert.ok(values && typeof values === 'object' && !Array.isArray(values), `配置分组无效 ${section}`)
-  return Object.entries(values).map(([name, value]) => [`${section}.${name}`, value])
-})
-// 示例中的值反映一种部署方式，不能用它推断字段能否省略或清空。
+// 16 个 JSON 字段均可省略。能否显式清空由字段本身的校验规则决定。
 const nonEmpty = '可选（有默认值，不可设空）'
 const requirements = {
   'server.addr': nonEmpty,
-  'server.origin': '必填',
   'server.accel': '可选',
   'server.web': '可选',
   'storage.home': nonEmpty,
@@ -27,7 +22,6 @@ const requirements = {
   'storage.trustedFiles': '可选',
   'database.host': nonEmpty,
   'database.port': nonEmpty,
-  'database.name': nonEmpty,
   'database.sslMode': '可选', // 用 disable 关闭，空字符串无效。
   'database.runtimeUser': nonEmpty,
   'database.runtimePasswordFile': nonEmpty,
@@ -38,7 +32,20 @@ const requirements = {
   'arena.configFile': '可选'
 }
 const names = Object.keys(requirements).sort()
-assert.deepEqual(fields.map(([name]) => name).sort(), names, 'JSON 示例与必填规则的字段不一致')
+assert.equal(names.length, 16, 'JSON 配置应包含 16 个可选字段')
+
+function exampleFields(config, source) {
+  assert.ok(!Object.hasOwn(config.server ?? {}, 'origin') && !Object.hasOwn(config.database ?? {}, 'name'),
+    `${source} 不得包含站点来源或库名，请使用 TIDE_ORIGIN 和 PGDATABASE`)
+  const fields = Object.entries(config).flatMap(([section, values]) => {
+    assert.ok(values && typeof values === 'object' && !Array.isArray(values) && Object.keys(values).length,
+      `${source} 配置分组无效 ${section}`)
+    return Object.entries(values).map(([name, value]) => [`${section}.${name}`, value])
+  })
+  assert.deepEqual(fields.map(([name]) => name).sort(), names, `${source} 与必填规则的字段不一致`)
+  return fields
+}
+const fields = exampleFields(example, 'JSON 示例')
 
 function tableRows(header, count) {
   const tables = reference.split(/\n{2,}/).filter(block => block.startsWith(header + '\n'))
@@ -54,12 +61,12 @@ function tableRows(header, count) {
 
 const table = new Map()
 for (const line of tableRows('| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |', 6)) {
-  const row = line.match(/^\| `([a-z][\w.]*)` \| (字符串数组|字符串|布尔值|整数) \| ([^|]+) \| (无|`[^`]+`) \| `[A-Z0-9_]+` \| [^|]+ \|$/)
+  const row = line.match(/^\| `([a-z][\w.]*)` \| (字符串数组|字符串|布尔值|整数) \| ([^|]+) \| `[^`]+` \| `([A-Z0-9_]+)` \| [^|]+ \|$/)
   assert.ok(row, `配置字段行格式不符 ${line}`)
-  const [, name, type, requirement, defaultValue] = row
+  const [, name, type, requirement, env] = row
   assert.ok(!table.has(name), `配置字段重复 ${name}`)
   assert.equal(requirement, requirements[name], `是否必填标注不符 ${name}`)
-  assert.equal(defaultValue === '无', requirement === '必填', `默认值与必填标注不符 ${name}`)
+  assert.ok(env !== 'TIDE_ORIGIN' && env !== 'PGDATABASE', `环境变量 ${env} 不对应 JSON 字段`)
   table.set(name, type)
 }
 assert.deepEqual([...table.keys()].sort(), names, '配置字段缺失或多余')
@@ -78,9 +85,14 @@ assert.deepEqual(hostVariables.sort(), [
   'COMPOSE_PROJECT_NAME', 'PGDATABASE', 'TIDE_BIND_HOST', 'TIDE_HTTPS_PORT', 'TIDE_ORIGIN'
 ], 'Compose 宿主机参数缺失、重复或多余')
 
-// 独立构建只需要文档源码。主仓的两个输入就绪时，额外校验配置和每个服务的镜像。
-if (['../config.example.json', '../docker-compose.yml'].every(file => existsSync(resolve(site, file)))) {
-  assert.ok(isDeepStrictEqual(example, JSON.parse(read('../config.example.json'))), '配置示例与主仓不一致')
+// 独立构建只需要文档源码。在主仓中额外检查配置样例和服务镜像。
+const hasExample = existsSync(resolve(site, '../config.example.json'))
+if (hasExample) {
+  const rootExample = JSON.parse(read('../config.example.json'))
+  exampleFields(rootExample, '主仓 config.example.json')
+  assert.ok(isDeepStrictEqual(example, rootExample), '配置示例与主仓不一致')
+}
+if (hasExample && existsSync(resolve(site, '../docker-compose.yml'))) {
   const compose = read('../docker-compose.yml')
   const quickStart = read('guide/quick-start.md')
   const services = [...compose.matchAll(/^  ([\w-]+):\s*\n    image:\s*["']?([^\s"'#]+)["']?/gm)]

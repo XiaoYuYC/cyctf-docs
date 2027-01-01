@@ -40,7 +40,7 @@ docker compose exec -T edge cat /run/tide/tls.crt |
 
 ## 自定义站点
 
-不提供 `.env` 时使用上述默认值。需要改动时，可以将源码中的 `.env.example` 复制为 `.env`，也可以在编排目录直接新建 `.env`。例如，新站点可在首次启动前配置域名和库名。
+站点来源 `TIDE_ORIGIN` 和库名 `PGDATABASE` 只通过 `.env` 或环境变量设置。使用默认值时无需准备任何配置文件。需要改动时，可以将源码中的 `.env.example` 复制为 `.env`，也可以在编排目录直接新建 `.env`。例如，新站点可在首次启动前配置域名和库名。
 
 ```dotenv
 TIDE_BIND_HOST=127.0.0.1
@@ -51,7 +51,9 @@ PGDATABASE=contest
 
 将示例域名改成实际域名或 IP。只需修改来源时可单独设置 `TIDE_ORIGIN`。远程直接访问还需将 `TIDE_BIND_HOST` 设为相应网卡地址并限制防火墙入口。反向代理转发到回环端口时可保持默认绑定，透传 TLS 与 Host。外部 HTTPS 默认端口可省略。仅在可信的本地调试中使用 HTTP，此时浏览器不会设置 Secure Cookie。
 
-首次建库后请勿随意更改 `PGDATABASE`。变更来源后按下文重建服务，入口会读取新主机名和协议。用新地址校验证书。公开服务应事先配置[可信证书](../config/secrets-and-tls.md)和访问控制。自定义配置与变量优先级见[配置参考](../config/config-json.md)。
+首次建库后请沿用原 `PGDATABASE`。变更来源后按下文重建服务，入口会读取新主机名和协议。用新地址校验证书。公开服务应事先配置[可信证书](../config/secrets-and-tls.md)和访问控制。
+
+镜像内置的 `config.json` 为 `{}`。如已挂载自定义文件，升级前请移除其中的站点来源和库名，否则核心会拒绝启动。其余 16 个可选字段见[配置参考](../config/config-json.md)。
 
 ## 4. 可选的演示赛
 

@@ -40,7 +40,7 @@ docker compose exec -T edge cat /run/tide/tls.crt |
 
 更新证书后重建入口，验证浏览器使用的域名、证书链和过期时间。根据实际出口设置 `budget.conf`，保留内部下载路径、安全响应头和回环健康检查。
 
-`server.origin`、外部域名、端口、SNI 和 Nginx 的 `server_name` 应一致。靶机 HTTP 入口使用单独的通配证书。例如 `*.example.invalid` 不能覆盖 `task.lab.example.invalid` 这样的多级名称，应为对应的 `*.lab.example.invalid` 配置证书。
+通过 `.env` 或环境变量将 `TIDE_ORIGIN` 设为浏览器实际访问的来源，含非默认端口。核对其中的主机名与证书、SNI 和 Nginx 的 `server_name` 一致。靶机 HTTP 入口使用单独的通配证书。例如 `*.example.invalid` 不能覆盖 `task.lab.example.invalid` 这样的多级名称，应为对应的 `*.lab.example.invalid` 配置证书。
 
 <a name="smtp"></a>
 
