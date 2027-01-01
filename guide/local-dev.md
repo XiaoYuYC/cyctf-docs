@@ -20,7 +20,7 @@
 scripts/build all
 ```
 
-`scripts/build go` 单独生成 `bin/core`、`bin/gateway`、`bin/backup`，并比对 OpenAPI 和表单。`scripts/build web` 单独完成前端依赖安装、测试与构建。
+`scripts/build go` 单独生成 `bin/core` 和 `bin/backup`，并比对 OpenAPI 和表单。`scripts/build web` 单独完成前端依赖安装、测试与构建。
 
 ## 在本机启动
 

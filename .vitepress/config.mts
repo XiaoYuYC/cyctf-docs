@@ -17,7 +17,7 @@ const sections = [
     items: [
       { text: 'config.json', link: '/config/config-json' },
       { text: '密钥、邮件与 TLS', link: '/config/secrets-and-tls' },
-      { text: '靶机驱动与网关', link: '/config/arena' }
+      { text: '靶机驱动与直连端口', link: '/config/arena' }
     ]
   },
   {

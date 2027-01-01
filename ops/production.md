@@ -7,16 +7,16 @@
 | 位置 | 对外服务 | 限制 |
 | --- | --- | --- |
 | 核心机 | 宿主机 Nginx 提供主站 HTTPS，转发 API、SSE 和附件至 HTTP 入口 | 数据库只在内部网络可见，核心使用独立受限的发信和调度链路 |
-| 独立靶机 | 动态题 HTTP 通配域名与批准的 TCP 端口段 | 网关控制地址与集群 API 仅接受授权管理链路，不对公众开放 |
+| 独立靶机 | 题目专用主机名与 NodePort 端口池 | 集群 API 仅接受授权管理链路，不对公众开放 |
 
 按实际题单测量内存、磁盘、CPU 和出口，确定[可同时运行的实例数](../config/arena.md)。无环境题无需部署靶机。
 
-若前期使用单机 Docker，先禁止新申请并回收全部旧实例。在题目版本中使用同一仓库 manifest 引用，确认节点可拉取或已缓存，预先填好 `arena.kubernetes`。按[切换流程](../config/arena.md)修改 `arena.type` 并重启 `core`。检查旧容量记录已清除，网关签名授权、试解、计分和回收都正常。对外开放前撤销 Socket 或代理权限，确认单机端口不再开放。
+若前期使用单机 Docker，先禁止新申请并回收全部旧实例。在题目版本中使用同一仓库 manifest 引用，确认节点可拉取或已缓存，预先填好 `arena.kubernetes`。按[切换流程](../config/arena.md)修改 `arena.type` 并重启 `core`。检查旧容量记录已清除，新容量与可调度节点一致，试解、计分和 Service 创建与删除均正常。对外开放前撤销 Socket 或代理权限，确认单机端口不再开放。
 
 ## 建站前核对
 
 1. **数据库**　为本次站点建独立库，数据库账号、结构账号与运行账号分开。完成一次同版本的[独立恢复对账](./backup-recovery.md)。
-2. **入口**　主站域名、动态题 HTTP 通配域名和 TCP 主机名分离。由[外层 Nginx](../config/secrets-and-tls.md#reverse-proxy)在 443 终结 TLS、添加 HSTS 并关闭 SSE 缓冲。向 `http://127.0.0.1:8080` 回源时保留原始 Host 和 Origin，限制外部直接访问回源端口。核对完整证书链、`TIDE_ORIGIN` 和 Nginx 的 `server_name`。
+2. **入口**　主站域名与 `arena.publicHost` 分离。由[外层 Nginx](../config/secrets-and-tls.md#reverse-proxy)在 443 终结 TLS、添加 HSTS 并关闭 SSE 缓冲。向 `http://127.0.0.1:8080` 回源时保留原始 Host 和 Origin，限制外部直接访问回源端口。核对完整证书链、`TIDE_ORIGIN` 和 Nginx 的 `server_name`。
 3. **附件**　保留 `X-Accel-Redirect`、入口只读挂载的附件目录、内部下载路由和独立的全站与单账号限额。按实测出口核算预算。例如 4 路、每路 196608 字节/秒，合计约 6.29 Mbps，在 10 Mbps 出口下低于 70% 的预算线。
 4. **邮件**　按[邮件账号配置](../config/secrets-and-tls.md#smtp)配置 STARTTLS、共享上限和受限的投递链路，实际确认邮件送达。
 5. **题目**　审核镜像来源、不可变摘要、端口与限额。逐题验证试解、启动、访问、排队、换版、到期与回收，留存实际资源读数。
@@ -26,7 +26,7 @@
 
 只通过环境变量设置 `TIDE_ORIGIN` 和 `PGDATABASE`。前者使用站点实际的 HTTPS 来源，后者使用目标库名。迁移与服务进程应连接同一个库。使用根目录 Compose 时可以在 `.env` 中提供这两项。
 
-采用 JSON 时，给核心挂载[单份只读配置](../config/config-json.md)。需要发信时填写 `mail.accounts`，对外动态题推荐 `arena.type` 使用 `kubernetes`，在后台按题目填写审核后的镜像地址与服务端口，在 `arena.kubernetes` 填写节点、kubeconfig 对象和 PEM 材料。站点证书只由宿主机反向代理使用，靶机网关保留自己的身份，二者都不应读取核心配置。
+采用 JSON 时，给核心挂载[单份只读配置](../config/config-json.md)。需要发信时填写 `mail.accounts`，对外动态题推荐 `arena.type` 使用 `kubernetes`，在后台按题目填写审核后的镜像地址与服务端口，将对外主机名写入 `arena.publicHost`，在 `arena.kubernetes` 填写 `server`、`ca`、`token`。站点证书只由宿主机反向代理使用。预先验证防火墙能够独立关闭 NodePort 访问，核心或 API 失联时 Service 可能继续存在。
 
 运行账号口令和 KEK 可内联，也可使用默认只读凭据挂载。配置中的口令必须与数据库一致。独立迁移任务使用 `database.schemaPassword` 时，只在迁移期间提供该值，常驻服务配置应将其移除。不要把敏感材料放在镜像、环境变量或版本库中。
 

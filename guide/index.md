@@ -19,7 +19,7 @@
 
 ## 请求经过哪里
 
-主站与题目使用不同入口。登录、提交和榜单只走主站。下图展示正式对外赛推荐的独立 k3s 架构，动态题流量直接到靶机网关。[单机 Docker 试解](../config/arena.md)使用独立端口，不经过该网关。
+主站与题目使用不同入口。登录、提交和榜单只走主站。下图展示正式对外赛推荐的独立 k3s 架构，选手直连题目的 NodePort。[单机 Docker 试解](../config/arena.md)则直接使用宿主机端口。
 
 ```mermaid
 flowchart TB
@@ -38,19 +38,19 @@ flowchart TB
         db --> backup
     end
     subgraph arena["独立靶机侧"]
-        gateway["无集群凭据的网关"]
+        ports["NodePort Service"]
         cluster["k3s · Calico · gVisor"]
-        gateway -->|"已授权的端点"| cluster
+        ports -->|"就绪的题目 Pod"| cluster
     end
     user -->|"主站 HTTPS"| proxy
     proxy -->|"HTTP / SSE"| edge
-    user -->|"题目 HTTP / TCP"| gateway
-    core -.->|"双向 TLS 与签名路由"| gateway
+    user -->|"题目 HTTP / TCP"| ports
+    core -.->|"创建或删除 Service"| ports
     core -.->|"受限调度身份"| cluster
 ```
 
 - **核心侧**　`cmd/core` 维护身份、资格、赛程和提交顺序。PostgreSQL 保存权威事实。[外层代理](../config/secrets-and-tls.md#reverse-proxy)终结 TLS，`edge` 收到核心的 `X-Accel-Redirect` 后按并发和带宽预算读取附件。
-- **靶机侧**　`cmd/gateway` 校验限时授权，不持有业务数据库或集群凭据。核心只发起调度和控制操作，不运行题目容器，也不中转选手的题目流量。
+- **靶机侧**　k3s 原生调度，Calico 阻断题目出站，默认通过 gVisor 隔离。核心只发起调度和控制操作，不运行题目容器，也不中转选手的题目流量。
 - **备份路径**　生产环境单独配置 `cmd/backup` 和 WAL 归档。快速部署只启用数据库、核心和入口。
 
 ## 从报名到收卷

@@ -42,7 +42,8 @@
 | --- | --- |
 | `version` | 查看当前核心程序信息 |
 | `openapi`、`forms` | 向标准输出生成 API 契约或管理表单，不连接数据库 |
-| `arena-plan` | 从标准输入读取非秘密靶机清单，输出资源声明 |
+| `check-config` | 从标准输入解析完整 JSON 并检查所选驱动，需提供 `TIDE_ORIGIN` |
+| `arena-plan` | 从标准输入读取无凭据的 `arena` 对象，输出 Kubernetes 资源声明 |
 | `migrate` | 使用结构账号核对并执行数据库迁移 |
 | `serve` | 启动可信核心。正式服务同一时间只能有一个写者 |
 | `probe` | 根据监听端口检查本机 `/healthz`，成功退出码为 0 |

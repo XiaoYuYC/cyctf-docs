@@ -3,7 +3,7 @@
 **默认无需创建配置文件。** 镜像内置 `{}`。自定义核心时只需挂载一份只读 `config.json`，邮件账号、靶机控制材料、数据库口令和 KEK 都能直接写入其中。各分组均可省略，启用邮件或动态题时需补齐对应必填项。
 
 ::: warning 升级前核对
-旧的 `*File` 字段即使留空也会被拒绝。请删除这些字段，将需要的值内联。内置数据库建议继续使用自动生成的凭据，已有站点必须沿用原 KEK 和库名。实际配置可能包含全部核心凭据，请勿打印、提交或写入镜像。
+切换前先回收旧实例并关闭旧端口。两种驱动共用 `arena.publicHost`，集群使用单个 API 地址。旧的逐节点配置及 `*File` 字段即使留空也会被拒绝。请删除这些字段，将需要的值内联。内置数据库建议继续使用自动生成的凭据，已有站点必须沿用原 KEK 和库名。实际配置可能包含全部核心凭据，请勿打印、提交或写入镜像。
 :::
 
 ## 挂载与加载顺序
@@ -22,9 +22,22 @@
 未设置 `TIDE_CONFIG` 或其值为空时，不应用 JSON 默认值。`scripts/local`、`scripts/lab` 和加固编排仍可使用环境变量指定独立凭据文件。`TIDE_DB_PASSWORD`、`TIDE_KEK`、`TIDE_SMTP`、`TIDE_ARENA` 这四个路径变量在 JSON 配置下不生效。
 :::
 
-## 完整示例
+## 精简版 config.json
 
-下例与源码根目录 `config.example.json` 一致。只需保留要更改的字段。**可选（有默认值，不可设空）**表示可省略，清空有效值会报错。**启用时必填**指启用对应功能后必须提供。嵌套表中的 `[]` 表示数组的每个元素。
+只在本机试解时，选择 Docker 并填入参赛者能够访问的主机名或 IP。下面使用本机回环地址。远程浏览器访问时须换成靶机地址，并先按[靶机配置](./arena.md)授权核心访问 Docker Engine。只办静态题时直接用 `{}` 即可。
+
+```json
+{
+  "arena": {
+    "type": "docker",
+    "publicHost": "127.0.0.1"
+  }
+}
+```
+
+## 完整版 config.json
+
+下例与主仓 `config.example.json` 相同。默认关闭动态题，展示两种驱动的全部参数，不含可用凭据。使用 Kubernetes 时改为 `"type": "kubernetes"`，换成实际的 `publicHost`，并填写 `server`、`ca` 和 `token`。不使用的分组可以省略。
 
 ```json
 {
@@ -55,27 +68,30 @@
   },
   "arena": {
     "type": "",
+    "publicHost": "127.0.0.1",
     "docker": {
       "socket": "/var/run/docker.sock",
-      "publicHost": "127.0.0.1",
       "firstPort": 24000,
-      "lastPort": 24031,
-      "slots": 4,
-      "poolMiB": 1280,
+      "lastPort": 24999,
+      "slots": 0,
+      "poolMiB": 0,
       "network": "cyctf-challenges",
       "runtime": ""
     },
     "kubernetes": {
-      "nodes": [],
-      "kubeconfig": {},
+      "server": "https://k3s.example.invalid:6443",
       "ca": "",
-      "certificate": "",
-      "key": "",
-      "signingKey": ""
+      "token": "",
+      "namespace": "tide-arena",
+      "firstPort": 30000,
+      "lastPort": 32767,
+      "runtimeClass": "tide-runsc"
     }
   }
 }
 ```
+
+字段表中，**可选（有默认值，不可设空）** 表示省略后使用默认值，显式清空会报错。嵌套表的**必填**仅针对已启用的驱动或已添加的邮件账号。`[]` 表示数组的每个元素。
 
 ## server · 站点入口
 
@@ -137,87 +153,40 @@
 
 ## arena · 动态题
 
-省略 `arena` 或将 `arena.type` 留空会关闭动态题。`type` 只选择一个驱动，未选中的分组不会建立连接或校验凭据。整份文件仍会检查字段名、数据类型、重复键与 `null`。下表中两个驱动对象的默认值都是空对象，完整示例中的 Docker 端口和容量仅供参考。
+只初始化所选驱动。未选中的分组不会连接服务或检查凭据，但仍须符合 JSON 结构。切换前请回收旧实例，详见[靶机驱动与直连端口](./arena.md)。
 
 | 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
 | --- | --- | --- | --- | --- | --- |
-| `arena.type` | 字符串 | 可选 | `""` | `—` | `""` 关闭，`docker` 单机试解，`kubernetes` 独立集群与网关 |
-| `arena.docker` | 对象 | 选择 docker 时必填 | `{}` | `—` | 仅供受控的单机搭建和试解。需要显式授权核心访问 Docker Engine |
-| `arena.kubernetes` | 对象 | 选择 kubernetes 时必填 | `{}` | `—` | 正式对外赛推荐。包含独立节点清单和控制身份 |
-
-**镜像和容器端口在后台按题目设置。** 动态题的 `image` 填完整镜像引用，如 `registry.example.org/ctf/web:v1`。每题配置 1 至 8 个不同的目标端口，范围为 1 至 65535。`firstPort` 和 `lastPort` 只控制对外端口池。
-
-升级时先回收旧实例，从内联配置、`TIDE_ARENA` 独立文件和节点清单中删除原有镜像列表及目标端口列表。严格解析会拒绝这些旧字段。已存的裸摘要无法还原仓库名，请在后台创建使用完整镜像引用的题目版本。集群需要更新准入和网络策略，见[靶机驱动与网关](./arena.md)。
+| `arena.type` | 字符串 | 可选 | `""` | `—` | 留空关闭动态题，`docker` 用于单机试解，`kubernetes` 用于独立集群 |
+| `arena.publicHost` | 字符串 | 启用靶机时必填 | `""` | `—` | 两种驱动共用，填可达的小写主机名或 IP，不带协议、端口、路径或 IPv6 方括号。请与主站隔离 |
+| `arena.docker` | 对象 | 可选 | `{}` | `—` | 所有子字段均有默认值。还需单独授予核心访问 Engine 的权限 |
+| `arena.kubernetes` | 对象 | 选择 kubernetes 时必填 | `{}` | `—` | 连接一个独立集群，节点由集群调度器自动选择 |
 
 ### arena.docker · 单机 Docker
 
-下表的必填条件为 `type` 选中 `docker`。单机试解可在后台填写 `sha256:` 加 64 位小写十六进制的本机镜像 ID，该格式只复用本机镜像。
-
 | 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
 | --- | --- | --- | --- |
-| `socket` | 字符串 | 可选 | 默认 `/var/run/docker.sock`。可改为绝对 Socket 路径或 `http://socket-proxy:2375` 一类受限代理地址，不含凭据、路径、查询参数 |
-| `publicHost` | 字符串 | 必填 | 浏览器可达的小写主机名或 IP，不带协议、方括号或端口。仅本机访问可填 `127.0.0.1` |
-| `firstPort` | 整数 | 必填 | 宿主机端口池起点，至少 1024。HTTP 和 TCP 共用 |
-| `lastPort` | 整数 | 必填 | 宿主机端口池终点，含本端口，不小于起点且不超过 65535 |
-| `slots` | 整数 | 必填 | 1 至 60，256 MiB 占 1 槽，512 MiB 占 2 槽 |
-| `poolMiB` | 整数 | 必填 | 320 至 20889，每个实例按内存档位加 64 MiB 计入池 |
-| `network` | 字符串 | 可选 | 默认 `cyctf-challenges`。独立 bridge，禁用 ICC。每个站点独占，不可用 `host`、`none` 或 `bridge` |
-| `runtime` | 字符串 | 可选 | 默认 `""` 使用 Engine 默认运行时。仅在主机已安装并注册 gVisor 时填 `runsc` |
+| `socket` | 字符串 | 可选 | 默认 `/var/run/docker.sock`，也可用可信私网内的 `http://` 受限代理，不含用户信息、路径或查询参数 |
+| `firstPort` | 整数 | 可选 | 默认 `24000`，宿主机端口池起点，至少 1024 |
+| `lastPort` | 整数 | 可选 | 默认 `24999`，不小于起点且不超过 65535 |
+| `slots` | 整数 | 可选 | 默认 `0`，用 Engine 的 CPU 与内存测算等价槽位，正整数指定上限 |
+| `poolMiB` | 整数 | 可选 | 默认 `0`，根据 Engine 总内存估算，正整数指定内存池大小，至少 320 MiB 才能容纳一个实例 |
+| `network` | 字符串 | 可选 | 默认 `cyctf-challenges`，独占桥接网络，不可使用 `host`、`bridge`、`none` |
+| `runtime` | 字符串 | 可选 | 默认 `""`，使用 Engine 默认运行时。选择 `runsc` 前需在宿主机注册 |
 
 ### arena.kubernetes · 独立集群
 
-下表与后两张嵌套表在 `type` 选中 `kubernetes` 时生效。证书和密钥直接内联，在 JSON 字符串中用 `\n` 表示换行。
-
 | 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
 | --- | --- | --- | --- |
-| `nodes` | 对象数组 | 必填 | 至少一个节点，见下表 |
-| `kubeconfig` | 对象 | 必填 | 受限集群身份，使用内联 CA 与令牌 |
-| `ca` | 字符串 | 必填 | 校验网关控制端证书的 CA，PEM 格式 |
-| `certificate` | 字符串 | 必填 | 核心访问网关时出示的客户端证书链，PEM 格式 |
-| `key` | 字符串 | 必填 | 与客户端证书匹配的 TLS 私钥，PEM 格式 |
-| `signingKey` | 字符串 | 必填 | 路由签名用 Ed25519 私钥，PKCS#8 PEM 格式 |
+| `server` | 字符串 | 必填 | Kubernetes API 的 HTTPS 地址，可含端口，禁止用户信息、路径、尾斜杠、查询和片段 |
+| `ca` | 字符串 | 必填 | 集群 CA 的 PEM 证书正文。JSON 字符串内用 `\n` 表示换行，无需额外 Base64 编码 |
+| `token` | 字符串 | 必填 | 受限 ServiceAccount 的 Bearer 令牌，至少 20 字节，不能包含空白或控制字符，不含 `Bearer ` 前缀 |
+| `namespace` | 字符串 | 可选 | 默认 `tide-arena`，1 至 63 位小写字母、数字或连字符，首尾须为字母或数字。禁止 `default`、`kube-system`、`kube-public`、`kube-node-lease`、`tide-control` |
+| `firstPort` | 整数 | 可选 | 默认 `30000`，NodePort 起点，至少 1024 |
+| `lastPort` | 整数 | 可选 | 默认 `32767`，不小于起点且不超过 65535，整段必须在集群实际允许的 NodePort 范围内 |
+| `runtimeClass` | 字符串 | 可选 | 默认 `tide-runsc`。可填合法的 RuntimeClass 名称。显式 `""` 不设置 `runtimeClassName`，适用于普通 k3s/k3d 测试 |
 
-### arena.kubernetes.nodes[] · 每个节点
-
-| 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
-| --- | --- | --- | --- |
-| `id` | 字符串 | 必填 | 唯一节点标识，最多 48 个小写字母、数字或连字符，首尾不能为连字符 |
-| `domain` | 字符串 | 必填 | 动态 HTTP 子域的唯一父域名，不含通配符 |
-| `tcpHost` | 字符串 | 必填 | 裸 TCP 入口域名，共用域名时分配互不重叠的端口段 |
-| `namespace` | 字符串 | 必填 | 独立命名空间，以 `tide-` 开头，禁止使用 `tide-control` |
-| `kubeNode` | 字符串 | 必填 | 唯一调度节点名，使用小写 DNS 标签 |
-| `control` | 字符串 | 必填 | 独立 HTTPS 网关控制地址，无路径、尾斜杠或用户信息 |
-| `podCIDR` | 字符串 | 必填 | 规范私有 IPv4 网段，各节点互不重叠 |
-| `gatewaySource` | 字符串 | 必填 | 独立私有 IPv4 来源地址，不能落入任一 Pod 网段 |
-| `firstPort` | 整数 | 必填 | 对外 TCP 起始端口，至少 1024 |
-| `lastPort` | 整数 | 必填 | 对外 TCP 结束端口，不小于起始端口，最大 65535 |
-| `slots` | 整数 | 必填 | 1 至 60 个槽位 |
-| `poolMiB` | 整数 | 必填 | 实例内存池，320 至 20889 MiB |
-
-### arena.kubernetes.kubeconfig · 集群身份
-
-仅允许一个上下文、一个集群、一个用户。使用内联令牌和 CA 数据，不能引用文件、执行插件、配置代理或跳过 TLS 校验。
-
-| 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
-| --- | --- | --- | --- |
-| `kind` | 字符串 | 必填 | 固定为 `Config` |
-| `apiVersion` | 字符串 | 必填 | 固定为 `v1` |
-| `current-context` | 字符串 | 必填 | 与唯一上下文名称相同 |
-| `contexts` | 对象数组 | 必填 | 恰好一个上下文 |
-| `contexts[].name` | 字符串 | 必填 | 非空上下文名称 |
-| `contexts[].context` | 对象 | 必填 | 上下文引用 |
-| `contexts[].context.cluster` | 字符串 | 必填 | 与集群名称相同 |
-| `contexts[].context.user` | 字符串 | 必填 | 与用户名称相同 |
-| `contexts[].context.namespace` | 字符串 | 可选 | 上下文附带的命名空间，调度仍按节点清单指定 |
-| `clusters` | 对象数组 | 必填 | 恰好一个集群 |
-| `clusters[].name` | 字符串 | 必填 | 非空集群名称 |
-| `clusters[].cluster` | 对象 | 必填 | 集群连接信息 |
-| `clusters[].cluster.server` | 字符串 | 必填 | Kubernetes API 的 HTTPS 来源，无路径或尾斜杠 |
-| `clusters[].cluster.certificate-authority-data` | 字符串 | 必填 | 集群 CA 的 PEM 内容经标准 Base64 编码 |
-| `users` | 对象数组 | 必填 | 恰好一个用户 |
-| `users[].name` | 字符串 | 必填 | 非空用户名称 |
-| `users[].user` | 对象 | 必填 | 最小权限调度身份 |
-| `users[].user.token` | 字符串 | 必填 | 至少 20 字节的受限 Bearer 令牌，不能含空格、制表符、换行或空字节 |
+HTTP 与 TCP 各占一个独立端口。集群端口池全群共享，扩容不会增加端口数量。核心按节点可分配的 CPU、内存自动汇总容量，不需要填写节点清单。`TIDE_ARENA` 在纯环境变量部署中指向一份权限为 `0400` 的独立文件，内容就是上述 `arena` 对象本身，无外层 `arena` 键。
 
 ## 哪些命令读取配置
 
@@ -228,6 +197,8 @@
 | `probe` | 从 `server.addr` 取端口，请求本机 `127.0.0.1` 的 `/healthz`，不连接数据库、SMTP 或集群 |
 
 以上命令都会先核对文件和 JSON 结构。`probe` 只做健康请求，不能代替 `serve` 对凭据与运行配置的校验。
+
+用 `TIDE_ORIGIN=http://127.0.0.1:8080 bin/core check-config < config.json` 可在源码构建后检查 JSON 结构和所选驱动参数。命令不读取回退密钥，不验证只读挂载、网络连通性或实际权限。
 
 ## Compose 宿主机参数
 

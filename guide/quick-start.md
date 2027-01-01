@@ -59,13 +59,13 @@ PGDATABASE=tide_exercise
 
 ### 可选的核心配置
 
-镜像内置 `{}`，默认不需要配置文件。需要真实邮件或动态题时，给 `core` 增加一份只读 `config.json`。从[完整示例](../config/config-json.md)中选取 `mail.accounts` 或 `arena`。单机 Docker 还需主动授权核心连接 Engine。
+镜像内置 `{}`，默认不需要配置文件。需要真实邮件或动态题时，给 `core` 增加一份只读 `config.json`。从[精简版和完整版示例](../config/config-json.md)中选取 `mail.accounts` 或 `arena`。单机 Docker 还需主动授权核心连接 Engine。
 
 1. 在编排目录创建文件，确认核心用户 `65531:65532` 可读，建议权限 `0400`。不要将实际配置写入仓库或镜像。
 2. 取消 `core.volumes` 下 `./config.json:/etc/cyctf/config.json:ro` 的注释，保留原有 `./data/` 挂载。
 3. 首次部署按上文启动。已启动时执行 `docker compose up -d --force-recreate core edge`，再核对健康状态。
 
-动态题由 `arena.type` 选择驱动。默认关闭。单机试解选 `docker`，配置 `arena.docker` 并使用受限 Socket Proxy 或显式挂载本机 Socket。根目录 Compose 默认没有此权限。在后台填写镜像地址和容器端口，缺少镜像时按需拉取。建议用仓库 manifest 摘要固定版本，确认目标节点可用、旧实例全部释放后，将 `arena.type` 改为 `kubernetes` 并重启核心即可使用预先配置的独立靶机。见[操作步骤与风险](../config/arena.md)。
+动态题由 `arena.type` 选择驱动。默认关闭。单机试解只需在 `arena` 下设置 `type` 为 `docker` 和 `publicHost`，再使用受限 Socket Proxy 或显式挂载本机 Socket。根目录 Compose 默认没有此权限。在后台填写镜像地址和容器端口，缺少镜像时按需拉取。建议用仓库 manifest 摘要固定版本，确认目标节点可用、旧实例全部释放后，检查 `publicHost`，将 `arena.type` 改为 `kubernetes` 并重建核心。集群自动汇总容量，以 NodePort 发布端点。见[操作步骤与风险](../config/arena.md)。
 
 内置数据库建议留空两个口令和 KEK，复用自动生成的凭据。升级时从旧 JSON 删除站点来源、库名和所有 `*File` 字段，核对原数据库口令及 KEK。只读挂载检查、邮件默认限额和凭据保管方式见[密钥与邮件](../config/secrets-and-tls.md)。
 

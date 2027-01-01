@@ -1,5 +1,6 @@
 // 无需安装站点依赖即可核对配置示例与字段表。
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,9 +9,10 @@ import { isDeepStrictEqual } from 'node:util'
 const site = fileURLToPath(new URL('../', import.meta.url))
 const read = file => readFileSync(resolve(site, file), 'utf8')
 const reference = read('config/config-json.md')
-const snippet = reference.match(/^```json\n([\s\S]*?)\n```$/m)
-assert.ok(snippet, '配置页缺少完整的 JSON 代码块')
-const example = JSON.parse(snippet[1])
+const snippets = [...reference.matchAll(/^## (精简版|完整版) config\.json\n(?:(?!^## )[\s\S])*?^```json\n([\s\S]*?)\n```$/gm)]
+assert.deepEqual(snippets.map(m => m[1]), ['精简版', '完整版'], '请保留两套独立、可复制的 JSON 示例')
+const [simple, example] = snippets.map(m => JSON.parse(m[2]))
+assert.deepEqual(simple, { arena: { type: 'docker', publicHost: '127.0.0.1' } })
 // 核对必填规则与可用的环境变量。公开示例中的凭据必须留空。
 const nonEmpty = '可选（有默认值，不可设空）'
 const requirements = {
@@ -30,14 +32,16 @@ const requirements = {
   'security.kek': ['可选', '—'],
   'mail.accounts': ['可选', '—'],
   'arena.type': ['可选', '—'],
-  'arena.docker': ['选择 docker 时必填', '—'],
+  'arena.publicHost': ['启用靶机时必填', '—'],
+  'arena.docker': ['可选', '—'],
   'arena.kubernetes': ['选择 kubernetes 时必填', '—']
 }
 const names = Object.keys(requirements).sort()
 const emptyValues = {
   'database.runtimePassword': '', 'database.schemaPassword': '', 'security.kek': '',
   'mail.accounts': [], 'arena.type': '',
-  'arena.kubernetes': { nodes: [], kubeconfig: {}, ca: '', certificate: '', key: '', signingKey: '' }
+  'arena.kubernetes': { server: 'https://k3s.example.invalid:6443', ca: '', token: '',
+    namespace: 'tide-arena', firstPort: 30000, lastPort: 32767, runtimeClass: 'tide-runsc' }
 }
 
 function exampleFields(config, source) {
@@ -54,9 +58,10 @@ function exampleFields(config, source) {
       assert.ok(isDeepStrictEqual(value, emptyValues[name]), `${source} 的 ${name} 必须留空`)
     }
   }
+  assert.equal(config.arena.publicHost, simple.arena.publicHost)
   assert.deepEqual(config.arena.docker, {
-    socket: '/var/run/docker.sock', publicHost: '127.0.0.1', firstPort: 24000, lastPort: 24031,
-    slots: 4, poolMiB: 1280, network: 'cyctf-challenges', runtime: ''
+    socket: '/var/run/docker.sock', firstPort: 24000, lastPort: 24999,
+    slots: 0, poolMiB: 0, network: 'cyctf-challenges', runtime: ''
   }, `${source} 的单机示例必须是未启用的本机配置`)
   return fields
 }
@@ -89,12 +94,13 @@ for (const [name, value] of fields) {
     : Array.isArray(value) && value.every(item => typeof item === 'string') ? '字符串数组'
       : Number.isInteger(value) ? '整数' : { string: '字符串', boolean: '布尔值', object: '对象' }[typeof value]
   // 完整示例给出两组参数供参考。省略任一分组时并不继承这些示范值。
-  const defaultValue = ['arena.docker', 'arena.kubernetes'].includes(name) ? '{}'
+  const defaultValue = name === 'arena.publicHost' ? '""'
+    : ['arena.docker', 'arena.kubernetes'].includes(name) ? '{}'
     : typeof value === 'string' && value ? value : JSON.stringify(value)
   assert.ok(isDeepStrictEqual(table.get(name), { type, defaultValue }), `配置类型或默认值不符 ${name}`)
 }
 
-// 核对每个数组元素和 kubeconfig 对象的字段，避免只检查空示例。
+// 核对邮件账号和两种驱动的嵌套字段，避免只检查空示例。
 const groups = {
   'mail.accounts[]': {
     字符串: ['host', 'from', 'login', 'password', 'provider'],
@@ -102,29 +108,16 @@ const groups = {
     正整数: ['accountPerMinute', 'providerPerMinute', 'domainPerMinute']
   },
   'arena.docker': {
-    字符串: ['socket', 'publicHost', 'network', 'runtime'],
+    字符串: ['socket', 'network', 'runtime'],
     整数: ['firstPort', 'lastPort', 'slots', 'poolMiB']
   },
   'arena.kubernetes': {
-    字符串: ['ca', 'certificate', 'key', 'signingKey'],
-    对象数组: ['nodes'],
-    对象: ['kubeconfig']
-  },
-  'arena.kubernetes.nodes[]': {
-    字符串: ['id', 'domain', 'tcpHost', 'namespace', 'kubeNode', 'control', 'podCIDR', 'gatewaySource'],
-    整数: ['firstPort', 'lastPort', 'slots', 'poolMiB']
-  },
-  'arena.kubernetes.kubeconfig': {
-    字符串: ['kind', 'apiVersion', 'current-context', 'contexts[].name', 'contexts[].context.cluster',
-      'contexts[].context.user', 'contexts[].context.namespace', 'clusters[].name', 'clusters[].cluster.server',
-      'clusters[].cluster.certificate-authority-data', 'users[].name', 'users[].user.token'],
-    对象数组: ['contexts', 'clusters', 'users'],
-    对象: ['contexts[].context', 'clusters[].cluster', 'users[].user']
+    字符串: ['server', 'ca', 'token', 'namespace', 'runtimeClass'],
+    整数: ['firstPort', 'lastPort']
   }
 }
 const limits = { accountPerMinute: 10, providerPerMinute: 30, domainPerMinute: 20 }
-const dockerDefaults = { socket: '/var/run/docker.sock', network: 'cyctf-challenges', runtime: '""' }
-const optional = new Set(['provider', ...Object.keys(limits), ...Object.keys(dockerDefaults), 'contexts[].context.namespace'])
+const optional = new Set(['provider', ...Object.keys(limits), ...Object.keys(example.arena.docker), 'namespace', 'runtimeClass'])
 const header = '| 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |'
 const nestedRows = tableRows(header, Object.keys(groups).length)
 let nestedCount = 0
@@ -143,8 +136,10 @@ for (const [group, types] of Object.entries(groups)) {
     if (Object.hasOwn(limits, key)) {
       assert.ok(detail.startsWith('默认 `' + limits[key] + '`'), `邮件限额默认值不符 ${key}`)
     }
-    if (group === 'arena.docker' && Object.hasOwn(dockerDefaults, key)) {
-      assert.ok(detail.startsWith('默认 `' + dockerDefaults[key] + '`'), `Docker 默认值不符 ${key}`)
+    if (group.startsWith('arena.') && optional.has(key)) {
+      const value = example.arena[group.split('.')[1]][key]
+      const text = value === '' ? '""' : String(value)
+      assert.ok(detail.startsWith('默认 `' + text + '`'), `驱动默认值不符 ${group}.${key}`)
     }
     expected.delete(key)
     nestedCount++
@@ -156,11 +151,8 @@ assert.equal(nestedCount, nestedRows.length, '嵌套字段表不完整')
 const arena = read('config/arena.md')
 const dockerExample = arena.match(/^```json\n([\s\S]*?)\n```$/m)
 assert.ok(dockerExample, '靶机页缺少 Docker 配置')
-const { publicHost, firstPort, lastPort, slots, poolMiB } = example.arena.docker
-assert.deepEqual(JSON.parse(dockerExample[1]), {
-  arena: { type: 'docker', docker: { publicHost, firstPort, lastPort, slots, poolMiB } }
-}, '靶机页 Docker 参数与配置示例不符')
-for (const text of ['`image`', '`ports`', '1 至 65535', '非特权端口绑定', 'IfNotPresent', 'gatewaySource/32']) {
+assert.deepEqual(JSON.parse(dockerExample[1]), simple, '两处单机配置不一致')
+for (const text of ['`image`', '`ports`', '1 至 65535', '非特权端口绑定', 'IfNotPresent', 'NodePort', 'tide-runsc', '自动容量']) {
   assert.ok(arena.includes(text), `靶机页缺少 ${text} 的说明`)
 }
 
@@ -196,6 +188,25 @@ if (hasExample) {
   const rootExample = JSON.parse(read('../config.example.json'))
   exampleFields(rootExample, '主仓 config.example.json')
   assert.ok(isDeepStrictEqual(example, rootExample), '配置示例与主仓不一致')
+}
+// 公开仓独立构建只做结构检查。挂在主仓时直接运行当前源码的严格解码器，
+// 也可通过 CYCTF_CORE 指定可信核心二进制。传原始文本以捕获重复键。
+const parent = resolve(site, '..')
+const withSource = hasExample && existsSync(resolve(parent, 'cmd/core/main.go'))
+const binary = process.env.CYCTF_CORE
+if (binary || withSource) {
+  const env = { TIDE_ORIGIN: 'http://127.0.0.1:8080' }
+  for (const key of ['PATH', 'HOME', 'TMPDIR', 'GOROOT', 'GOPATH', 'GOCACHE', 'GOMODCACHE',
+    'GOPROXY', 'GOTOOLCHAIN', 'GOWORK', 'GOTELEMETRY', 'GOFLAGS', 'CGO_ENABLED']) {
+    if (process.env[key] !== undefined) env[key] = process.env[key]
+  }
+  const command = binary ? resolve(binary) : 'go'
+  const args = binary ? ['check-config'] : ['run', '-buildvcs=false', './cmd/core', 'check-config']
+  for (const [, label, input] of snippets) {
+    const result = spawnSync(command, args, { cwd: parent, env, input, timeout: 180000 })
+    assert.equal(result.status, 0, `${label}未通过 core check-config，请核对配置或 Go 工具链`)
+  }
+  console.log('精简版与完整版均通过 core check-config')
 }
 if (hasExample && existsSync(resolve(site, '../docker-compose.yml'))) {
   const source = read('../docker-compose.yml')
