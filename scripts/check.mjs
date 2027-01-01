@@ -12,20 +12,8 @@ const reference = read('config/config-json.md')
 const snippets = [...reference.matchAll(/^## (精简版|完整版) config\.json\n(?:(?!^## )[\s\S])*?^```json\n([\s\S]*?)\n```$/gm)]
 assert.deepEqual(snippets.map(m => m[1]), ['精简版', '完整版'], '请保留两套独立、可复制的 JSON 示例')
 const [simple, example] = snippets.map(m => JSON.parse(m[2]))
-assert.deepEqual(simple, { arena: { type: 'docker', publicHost: '127.0.0.1' } })
-// 公开示例只使用保留域名及固定的非凭据占位符。主仓默认不启用 SMTP。
-const limits = { accountPerMinute: 10, providerPerMinute: 30, domainPerMinute: 20 }
-const mailOptions = { senderName: '""', tls: '"auto"', bypassCertVerify: 'false' }
-const relay = {
-  host: 'smtp.example.invalid', port: 465, from: 'sender@example.invalid', senderName: '创宇 CTF',
-  login: 'sender@example.invalid', password: '<SMTP_AUTH_CODE>', tls: 'auto', bypassCertVerify: false
-}
-assert.ok(isDeepStrictEqual(example.mail?.accounts, [{ ...relay, provider: '', ...limits }]),
-  '完整版须包含脱敏的 465 发信示例及全部账号选项')
+assert.deepEqual(simple, {}, '镜像默认配置应为空对象')
 const tlsPage = read('config/secrets-and-tls.md')
-const smtpBlock = tlsPage.match(/^```json\n([\s\S]*?)\n```$/m)
-assert.ok(smtpBlock && isDeepStrictEqual(JSON.parse(smtpBlock[1]),
-  { mail: { accounts: [relay] } }), '请同步 SMTP 页面和完整版中的账号示例')
 for (const term of ['465', '587', 'implicit', 'starttls', 'AUTH LOGIN', 'AUTH PLAIN', 'TLS 1.2', '证书']) {
   assert.ok(tlsPage.includes(term), `缺少 SMTP 配置说明 ${term}`)
 }
@@ -44,7 +32,6 @@ const requirements = {
   'server.web': ['可选', 'TIDE_WEB'],
   'storage.home': [nonEmpty, 'TIDE_HOME'],
   'storage.files': [nonEmpty, 'TIDE_FILES'],
-  'storage.trustedFiles': ['可选', 'TIDE_TRUSTED_FILES'],
   'database.host': [nonEmpty, 'PGHOST'],
   'database.port': [nonEmpty, 'PGPORT'],
   'database.sslMode': [nonEmpty, 'PGSSLMODE'],
@@ -53,39 +40,24 @@ const requirements = {
   'database.schemaUser': [nonEmpty, 'PGUSER'],
   'database.schemaPassword': ['可选', '—'],
   'security.kek': ['可选', '—'],
-  'mail.accounts': ['可选', '—'],
-  'arena.type': ['可选', '—'],
-  'arena.publicHost': ['启用靶机时必填', '—'],
-  'arena.docker': ['可选', '—'],
-  'arena.kubernetes': ['选择 kubernetes 时必填', '—']
+  dockerSocket: [nonEmpty, 'TIDE_DOCKER_SOCKET']
 }
 const names = Object.keys(requirements).sort()
-const emptyValues = {
-  'database.runtimePassword': '', 'database.schemaPassword': '', 'security.kek': '',
-  'arena.type': '',
-  'arena.kubernetes': { server: 'https://k3s.example.invalid:6443', ca: '', token: '',
-    namespace: 'tide-arena', firstPort: 30000, lastPort: 32767, runtimeClass: 'tide-runsc' }
-}
-
+assert.equal(names.length, 14)
 function exampleFields(config, source) {
-  assert.ok(!Object.hasOwn(config.server ?? {}, 'origin') && !Object.hasOwn(config.database ?? {}, 'name'),
-    `${source} 不得包含站点来源或库名，请使用 TIDE_ORIGIN 和 PGDATABASE`)
   const fields = Object.entries(config).flatMap(([section, values]) => {
+    if (section === 'dockerSocket') return [[section, values]]
     assert.ok(values && typeof values === 'object' && !Array.isArray(values) && Object.keys(values).length,
       `${source} 配置分组无效 ${section}`)
     return Object.entries(values).map(([name, value]) => [`${section}.${name}`, value])
   })
-  assert.deepEqual(fields.map(([name]) => name).sort(), names, `${source} 与必填规则的字段不一致`)
+  assert.deepEqual(fields.map(([name]) => name).sort(), names, `${source} 必须且仅列出 14 个基础设施字段`)
+  assert.ok(config.dockerSocket === '/var/run/docker.sock', '示例仅使用默认本机套接字')
   for (const [name, value] of fields) {
-    if (Object.hasOwn(emptyValues, name)) {
-      assert.ok(isDeepStrictEqual(value, emptyValues[name]), `${source} 的 ${name} 必须留空`)
+    if (name.endsWith('Password') || name === 'security.kek') {
+      assert.ok(value === '', `${source} 的 ${name} 必须留空`)
     }
   }
-  assert.equal(config.arena.publicHost, simple.arena.publicHost)
-  assert.deepEqual(config.arena.docker, {
-    socket: '/var/run/docker.sock', firstPort: 24000, lastPort: 24999,
-    slots: 0, poolMiB: 0, network: 'cyctf-challenges', runtime: ''
-  }, `${source} 的单机示例必须是未启用的本机配置`)
   return fields
 }
 const fields = exampleFields(example, 'JSON 示例')
@@ -103,7 +75,7 @@ function tableRows(header, count) {
 }
 
 const table = new Map()
-for (const line of tableRows('| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |', 6)) {
+for (const line of tableRows('| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |', 5)) {
   const row = line.match(/^\| `([a-z][\w.]*)` \| (字符串数组|对象数组|对象|字符串|布尔值|整数) \| ([^|]+) \| `([^`]+)` \| `([A-Z0-9_]+|—)` \| [^|]+ \|$/)
   assert.ok(row, '配置字段行格式不符')
   const [, name, type, requirement, defaultValue, env] = row
@@ -113,75 +85,64 @@ for (const line of tableRows('| 字段 | 类型 | 是否必填 | JSON 默认值 
 }
 assert.deepEqual([...table.keys()].sort(), names, '配置字段缺失或多余')
 for (const [name, value] of fields) {
-  const type = name === 'mail.accounts' ? '对象数组'
-    : Array.isArray(value) && value.every(item => typeof item === 'string') ? '字符串数组'
-      : Number.isInteger(value) ? '整数' : { string: '字符串', boolean: '布尔值', object: '对象' }[typeof value]
-  // 完整示例给出两组参数供参考。省略任一分组时并不继承这些示范值。
-  const defaultValue = name === 'mail.accounts' ? '[]'
-    : name === 'arena.publicHost' ? '""'
-    : ['arena.docker', 'arena.kubernetes'].includes(name) ? '{}'
-    : typeof value === 'string' && value ? value : JSON.stringify(value)
+  const type = Number.isInteger(value) ? '整数' : { string: '字符串', boolean: '布尔值' }[typeof value]
+  const defaultValue = typeof value === 'string' && value ? value : JSON.stringify(value)
   assert.ok(isDeepStrictEqual(table.get(name), { type, defaultValue }), `配置类型或默认值不符 ${name}`)
 }
 
-// 核对邮件账号和两种驱动的嵌套字段。
+// Keep runtime operations independent of infrastructure, even in standalone builds.
 const groups = {
   'mail.accounts[]': {
-    字符串: ['host', 'from', 'senderName', 'login', 'password', 'provider', 'tls'],
-    布尔值: ['bypassCertVerify'],
-    整数: ['port'],
-    正整数: ['accountPerMinute', 'providerPerMinute', 'domainPerMinute']
+    host: ['字符串'], port: ['整数'], from: ['字符串'], login: ['字符串'],
+    senderName: ['字符串', '""'], tls: ['字符串', '"auto"'], bypassCertVerify: ['布尔值', 'false'],
+    password: ['字符串', null], provider: ['字符串', ''],
+    accountPerMinute: ['正整数', '10'], providerPerMinute: ['正整数', '30'], domainPerMinute: ['正整数', '20']
   },
   'arena.docker': {
-    字符串: ['socket', 'network', 'runtime'],
-    整数: ['firstPort', 'lastPort', 'slots', 'poolMiB']
+    firstPort: ['整数', '24000'], lastPort: ['整数', '24999'], slots: ['整数', '0'], poolMiB: ['整数', '0'],
+    network: ['字符串', 'cyctf-challenges'], runtime: ['字符串', '""']
   },
   'arena.kubernetes': {
-    字符串: ['server', 'ca', 'token', 'namespace', 'runtimeClass'],
-    整数: ['firstPort', 'lastPort']
+    server: ['字符串'], ca: ['字符串'], token: ['字符串', null], namespace: ['字符串', 'tide-arena'],
+    firstPort: ['整数', '30000'], lastPort: ['整数', '32767'], runtimeClass: ['字符串', 'tide-runsc']
   }
 }
-const optional = new Set(['provider', ...Object.keys(limits), ...Object.keys(mailOptions),
-  ...Object.keys(example.arena.docker), 'namespace', 'runtimeClass'])
 const header = '| 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |'
-const nestedRows = tableRows(header, Object.keys(groups).length)
-let nestedCount = 0
-for (const [group, types] of Object.entries(groups)) {
+const nested = tableRows(header, Object.keys(groups).length)
+const common = tableRows('| 后台字段 | 类型 | 是否必填 | 默认值与约束 |', 2)
+assert.deepEqual(common.map(row => row.split('|').slice(1,4).map(s => s.trim())), [
+  ['`trustedFiles`', '字符串数组', '保存时必填'],
+  ['`type`', '字符串', '保存时必填'],
+  ['`publicHost`', '字符串', '启用时必填']
+])
+for (const [group, fields] of Object.entries(groups)) {
   const sections = reference.split(/^###? /m).filter(section => section.startsWith(group + ' · '))
   assert.equal(sections.length, 1, `缺少或重复配置分组 ${group}`)
   const rows = sections[0].split(/\n{2,}/).find(block => block.startsWith(header + '\n'))
   assert.ok(rows, `缺少嵌套字段表 ${group}`)
-  const expected = new Map(Object.entries(types).flatMap(([type, keys]) => keys.map(key => [key, type])))
+  const expected = new Map(Object.entries(fields))
   for (const line of rows.trimEnd().split('\n').slice(2)) {
-    const row = line.match(/^\| `([\w.[\]-]+)` \| ([^|]+) \| (必填|可选) \| ([^|]+) \|$/)
+    const row = line.match(/^\| `(\w+)` \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$/)
     assert.ok(row, `嵌套字段行格式不符 ${group}`)
     const [, key, type, required, detail] = row
-    assert.equal(type, expected.get(key), `字段重复、未知或类型错误 ${group}.${key}`)
-    assert.equal(required, optional.has(key) ? '可选' : '必填', `必填规则不符 ${group}.${key}`)
-    if (Object.hasOwn(limits, key)) {
-      assert.ok(detail.startsWith('默认 `' + limits[key] + '`'), `邮件限额默认值不符 ${key}`)
-    }
-    if (Object.hasOwn(mailOptions, key)) {
-      assert.ok(detail.startsWith('默认 `' + mailOptions[key] + '`'), `发信选项默认值不符 ${key}`)
-    }
-    if (group.startsWith('arena.') && optional.has(key)) {
-      const value = example.arena[group.split('.')[1]][key]
-      const text = value === '' ? '""' : String(value)
-      assert.ok(detail.startsWith('默认 `' + text + '`'), `驱动默认值不符 ${group}.${key}`)
-    }
+    assert.ok(expected.has(key), `字段重复或未知 ${group}.${key}`)
+    const [kind, value] = expected.get(key)
+    assert.equal(type, kind, `类型不符 ${group}.${key}`)
+    const status = value === null ? '首次或更换目标时必填' : value === undefined ? '必填' : '可选'
+    assert.equal(required, status, `必填规则不符 ${group}.${key}`)
+    if (value) assert.ok(detail.startsWith('默认 `' + value + '`'), `默认值不符 ${group}.${key}`)
     expected.delete(key)
-    nestedCount++
   }
   assert.equal(expected.size, 0, `嵌套字段缺失 ${group}`)
 }
-assert.equal(nestedCount, nestedRows.length, '嵌套字段表不完整')
-
+const runtimeCount = common.length + nested.length
+assert.equal(runtimeCount, 28, '后台设置字段数不符')
 const arena = read('config/arena.md')
-const dockerExample = arena.match(/^```json\n([\s\S]*?)\n```$/m)
-assert.ok(dockerExample, '靶机页缺少 Docker 配置')
-assert.deepEqual(JSON.parse(dockerExample[1]), simple, '两处单机配置不一致')
-for (const text of ['`image`', '`ports`', '1 至 65535', '非特权端口绑定', 'IfNotPresent', 'NodePort', 'tide-runsc', '自动容量']) {
+for (const text of ['`image`', '`ports`', '1 至 65535', '非特权端口绑定', 'IfNotPresent', 'NodePort', 'tide-runsc', '自动容量', 'dockerSocket', '预检', '隔离清单']) {
   assert.ok(arena.includes(text), `靶机页缺少 ${text} 的说明`)
+}
+for (const doc of [reference, arena, tlsPage, read('guide/quick-start.md'), read('ops/production.md')]) {
+  assert.ok(doc.includes('认证与策略'), '缺少后台设置入口')
 }
 
 const defaults = { PGDATABASE: 'tide_exercise', TIDE_ORIGIN: 'http://127.0.0.1:8080', TIDE_PORT: '8080' }
@@ -215,8 +176,19 @@ const hasExample = existsSync(resolve(site, '../config.example.json'))
 if (hasExample) {
   const rootExample = JSON.parse(read('../config.example.json'))
   exampleFields(rootExample, '主仓 config.example.json')
-  assert.ok(isDeepStrictEqual({ ...example, mail: { accounts: [] } }, rootExample),
-    '除示例邮件账号外，完整版须与主仓无凭据模板一致')
+  assert.ok(isDeepStrictEqual(example, rootExample), '完整版和主仓示例不一致')
+  if (existsSync(resolve(site, '../docs/openapi.json'))) {
+    const api = JSON.parse(read('../docs/openapi.json'))
+    const props = name => api.components.schemas[name].properties
+    for (const [name, group] of [['MailAccountInput','mail.accounts[]'], ['ArenaDocker','arena.docker'],
+      ['ArenaKubernetesInput','arena.kubernetes']]) {
+      assert.deepEqual(Object.keys(props(name)).sort(), Object.keys(groups[group]).sort(), `${name} 后台字段与 API 不符`)
+    }
+    assert.deepEqual(Object.keys(props('StorageSettingsInput')), ['trustedFiles'])
+    assert.deepEqual(Object.keys(props('ArenaSettingsInput')).sort(), ['docker','kubernetes','publicHost','type'])
+    assert.equal(props('MailAccountInput').password.writeOnly, true)
+    assert.equal(props('ArenaKubernetesInput').token.writeOnly, true)
+  }
 }
 // 公开仓独立构建只做结构检查。挂在主仓时直接运行当前源码的严格解码器，
 // 也可通过 CYCTF_CORE 指定可信核心二进制。传原始文本以捕获重复键。
@@ -235,7 +207,12 @@ if (binary || withSource) {
     const result = spawnSync(command, args, { cwd: parent, env, input, timeout: 180000 })
     assert.equal(result.status, 0, `${label}未通过 core check-config，请核对配置或 Go 工具链`)
   }
-  console.log('精简版与完整版均通过 core check-config')
+  const invalid = [{mail:{}}, {storage:{trustedFiles:[]}}, {arena:{}}]
+  for (const input of invalid) {
+    const result = spawnSync(command, args, {cwd:parent, env, input:JSON.stringify(input), timeout:180000})
+    assert.ok(result.status > 0 && result.stderr.toString().includes('管理后台'), '核心须拒绝旧字段并提示迁移')
+  }
+  console.log('精简版与完整版均通过 core check-config，旧配置已被拒绝')
 }
 if (hasExample && existsSync(resolve(site, '../docker-compose.yml'))) {
   const source = read('../docker-compose.yml')
@@ -278,7 +255,7 @@ for (const file of pages) {
     }
   }
 }
-console.log(`已核对 ${pages.length} 个页面、${table.size} 个配置字段和 ${nestedCount} 个嵌套字段的类型与必填规则、${hostVariables.length} 个 Compose 宿主机参数`)
+console.log(`已核对 ${pages.length} 个页面、${table.size} 个配置字段和 ${runtimeCount} 个后台字段的类型与必填规则、${hostVariables.length} 个 Compose 宿主机参数`)
 
 // 发布前确认部署路径下的静态页面和本地资源都能直接访问。
 if (process.argv.includes('--built')) {

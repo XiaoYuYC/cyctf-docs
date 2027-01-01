@@ -15,6 +15,19 @@
 
 本机演练可以先用[快速部署](../guide/quick-start.md)中的 HTTP 命令检查 `GET /api/v1/platform`。正式业务请求不可使用演示账号或关闭证书校验。
 
+## 运行设置
+
+平台管理员可以在[认证与策略](../config/config-json.md#runtime-settings)中操作以下接口。写入与试投、预检、导出都要求本人复核和 `If-Match` 平台版本。`412` 时重新读取设置再确认。
+
+| 资源 | 用途 |
+| --- | --- |
+| `GET / PUT /platform/mail-settings` | 读取或保存账号列表，只返回 `hasPassword` |
+| `POST /platform/mail-settings/test` | 试投已保存或未保存的发信账号，返回投递阶段 |
+| `GET / PUT /platform/storage-settings` | 维护可信附件主机 |
+| `GET / PUT /platform/arena-settings` | 切换驱动，只返回 `hasToken` 和只读的 Docker 接口等非密文信息 |
+| `POST /platform/arena-settings/check` | 只读预检，返回可用节点数、槽位、内存池和失败项 |
+| `POST /platform/arena-settings/plan` | 导出不含凭据的 Kubernetes 隔离清单 |
+
 ## 人机验证与邮箱
 
 `GET /platform` 的 `captcha` 对象说明当前方式、登录保护开关和公开参数。管理员通过 `GET /platform/captcha-policy` 查看策略及密钥保存状态，使用同一路径的 `PUT` 更新，须携带当前版本并完成本人复核。

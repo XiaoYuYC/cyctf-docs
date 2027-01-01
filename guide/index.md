@@ -10,12 +10,12 @@
 
 | 需求 | 配置 |
 | --- | --- |
-| 真实发信 | 填写 `mail.accounts`。留空时使用本机测试邮箱 |
-| 动态题实例 | `arena.type` 留空时只提供无环境题。选 `docker` 单机试解，或选 `kubernetes` 使用独立靶机 |
+| 真实发信 | 在「出站邮件设置」添加账号并试投。清空后使用本机测试邮箱 |
+| 动态题实例 | 在「动态题靶机设置」选择单机 Docker 试解或独立 Kubernetes。默认关闭 |
 | HTTPS 会话 | 将 `TIDE_ORIGIN` 设为浏览器实际访问的 HTTPS 来源，核心自动设置 Secure Cookie |
 | 附件分流 | `server.accel` 开启时由 Nginx 接管下载，关闭时由核心直传 |
 
-详见[配置参考](../config/config-json.md)。启用邮件和靶机可以分别进行。
+有关后台认证与策略的字段，详见[运行设置](../config/config-json.md#runtime-settings)。邮件和靶机可以分别启用。
 
 ## 请求经过哪里
 

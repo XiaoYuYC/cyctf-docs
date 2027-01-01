@@ -1,6 +1,6 @@
 # 密钥、邮件与 TLS
 
-核心只需一份只读 [`config.json`](./config-json.md)。`.env` 只放非敏感参数。实际配置可能直接包含主密钥、数据库口令、SMTP 账号和集群身份，须限制访问并加密备份，严禁提交、打印或打入镜像。
+镜像内置空的 [`config.json`](./config-json.md)。只有需要覆盖基础设施参数时才挂载自定义文件。`.env` 只放非敏感参数。邮件账号与集群凭据在 **办赛后台 → 认证与策略** 设置，口令和令牌以平台密钥加密存入数据库，不会通过查询接口回显。
 
 ## 自定义凭据
 
@@ -68,32 +68,15 @@ curl -fsS --noproxy '*' -H 'Host: ctf.example.org' -H 'Origin: https://ctf.examp
 curl -fsS https://ctf.example.org/api/v1/platform
 ```
 
-Docker 与 Kubernetes 的题目 HTTP 端口均为明文直连。使用与主站隔离的 `arena.publicHost`，限制访问来源，避免共享 Cookie 或继承主站 HSTS。集群 API 使用 HTTPS，`arena.kubernetes.ca` 验证服务端身份，受限令牌仅由核心持有。Docker Socket 或代理只授权给核心，切回独立集群后撤销。详见[靶机驱动](./arena.md)。
+Docker 与 Kubernetes 的题目 HTTP 端口均为明文直连。使用与主站隔离的题目对外主机，限制访问来源，避免共享 Cookie 或继承主站 HSTS。集群 API 使用 HTTPS，`arena.kubernetes.ca` 验证服务端身份，受限令牌仅由核心持有。Docker Socket 或代理只授权给核心，切回独立集群后撤销。详见[靶机驱动](./arena.md)。
 
 <a name="smtp"></a>
 
 ## SMTP 发信与证书 {#smtp}
 
-`mail.accounts` 缺省或为 `[]` 时使用本机测试邮箱。启用真实邮件时，按[字段表](./config-json.md)填写 1 至 50 个账号。下例配置 465 端口和中文发信人。示例地址和授权码占位符必须替换成服务商提供的值。
+打开「出站邮件设置」，点击「添加发信账号」。填写 SMTP 主机、端口、发件邮箱、登录名与授权码。可选填发件人名称。最多配置 50 个账号，清空后保存会删除已保存的口令并恢复本机测试邮箱。见[后台字段表](./config-json.md#runtime-settings)。
 
-```json
-{
-  "mail": {
-    "accounts": [
-      {
-        "host": "smtp.example.invalid",
-        "port": 465,
-        "from": "sender@example.invalid",
-        "senderName": "创宇 CTF",
-        "login": "sender@example.invalid",
-        "password": "<SMTP_AUTH_CODE>",
-        "tls": "auto",
-        "bypassCertVerify": false
-      }
-    ]
-  }
-}
-```
+保存前可以对表单中的账号试投。已保存的账号留空口令时，仅在服务商、登录名、SMTP 主机和端口都相同时复用原口令。通过本人复核后，更新立即生效，无需修改文件或重启核心。
 
 默认每分钟每账号最多 10 封、同一服务商合计 30 封、同一收件域合计 20 封。`provider` 缺省时使用 SMTP 主机名归组。同一服务商的限额必须一致，所有账号的收件域限额也必须一致。
 
@@ -101,19 +84,19 @@ Docker 与 Kubernetes 的题目 HTTP 端口均为明文直连。使用与主站�
 
 | 服务商要求 | `port` | `tls` | 连接顺序 |
 | --- | --- | --- | --- |
-| SSL/TLS、SMTPS | `465` | 省略、`""` 或 `"auto"` | 先完成 TLS 握手，再读取 SMTP 欢迎语 |
-| STARTTLS | `587` 或其他非 465 端口 | 省略、`""` 或 `"auto"` | 先读取欢迎语并发送 EHLO，升级加密后重新获取认证方式 |
+| SSL/TLS、SMTPS | `465` | 自动（`auto`） | 先完成 TLS 握手，再读取 SMTP 欢迎语 |
+| STARTTLS | `587` 或其他非 465 端口 | 自动（`auto`） | 先读取欢迎语并发送 EHLO，升级加密后重新获取认证方式 |
 | 非标准端口 | 服务商指定值 | `"implicit"` 或 `"starttls"` | 显式设置优先于端口推断 |
 
-465 的握手顺序参见 [RFC 8314 第 3.3 节](https://www.rfc-editor.org/rfc/rfc8314.html#section-3.3)。两种方式均要求 TLS 1.2 或更高版本。只有加密通道验证通过，核心和探针才会认证。服务端同时提供两种机制时优先使用 `AUTH PLAIN`，仅提供 `LOGIN` 时使用 `AUTH LOGIN`，按两轮挑战发送用户名和口令。认证失败不会切换机制重试，也不会退回明文。正式部署请限制 SMTP 网络出口。
+465 的握手顺序参见 [RFC 8314 第 3.3 节](https://www.rfc-editor.org/rfc/rfc8314.html#section-3.3)。两种方式均要求 TLS 1.2 或更高版本。只有加密通道验证通过，核心才会认证。服务端同时提供两种机制时优先使用 `AUTH PLAIN`，仅提供 `LOGIN` 时使用 `AUTH LOGIN`，按两轮挑战发送用户名和口令。认证失败不会切换机制重试，也不会退回明文。正式部署请限制 SMTP 网络出口。
 
 `senderName` 是收件人在邮件头看到的名称。中文自动编码，逗号、引号等按邮件地址格式转义。留空时只显示 `from`。信封 `MAIL FROM` 始终使用裸邮箱地址。
 
 ::: warning 服务器身份验证
-`bypassCertVerify` 默认 `false`。跳过证书验证会让冒充 SMTP 服务器的一方获得发信凭据和邮件内容。核心与探针拒绝 `true`。请用证书覆盖的 SMTP 主机名连接，确保服务端提供完整证书链。企业私有 CA 需要分别加入核心容器和探针主机的信任库。仅更换主站 HTTPS 证书不会改变 SMTP 连接。
+`bypassCertVerify` 默认 `false`。跳过证书验证会让冒充 SMTP 服务器的一方获得发信凭据和邮件内容。核心拒绝 `true`。请用证书覆盖的 SMTP 主机名连接，确保服务端提供完整证书链。企业私有 CA 需要加入核心容器的信任库。仅更换主站 HTTPS 证书不会改变 SMTP 连接。
 :::
 
-使用企业私有 CA 时，可在 `core.volumes` 下追加以下只读挂载，再重建 `core`。先核实证书来源与指纹，只挂载 CA 公共证书，保留镜像自带的系统证书包。此信任对核心的其他系统信任库连接也生效。探针在宿主机上运行，需单独导入同一受信 CA。
+使用企业私有 CA 时，可在 `core.volumes` 下追加以下只读挂载，再重建 `core`。先核实证书来源与指纹，只挂载 CA 公共证书，保留镜像自带的系统证书包。此信任对核心的其他系统信任库连接也生效。
 
 ```yaml
 - ./organization.crt:/etc/ssl/certs/organization.crt:ro
@@ -121,16 +104,14 @@ Docker 与 Kubernetes 的题目 HTTP 端口均为明文直连。使用与主站�
 
 ### 单次验证
 
-在源码根目录由文件所有者执行以下命令。将 `TIDE_CONFIG` 设为宿主机上的配置文件绝对路径，探测工具要求文件权限为 `0400`。若使用独立账号数组，将下方路径变量换为 `TIDE_SMTP`。第一条只检查本地首个账号的格式。第二条仅用于获准的发信测试，需交互确认本人收件地址和发送意图。
+在「发送测试邮件」里选择当前表单或已保存设置，选中一个发信账号。收件人默认是当前管理员本人，也可以填写另一个已获授权的单个测试邮箱。点击「复核并试投」，本人复核后直接投递一次，不保存表单修改，不进入业务队列，也不会自动重试。每位管理员每分钟最多试投 3 次。
 
-```bash
-python3 -ISB scripts/mail_probe.py "$TIDE_CONFIG"
-python3 -ISB scripts/mail_probe.py --send-self "$TIDE_CONFIG"
-```
-
-| 探针结果 | 下一步 |
+| 阶段 | 后续检查 |
 | --- | --- |
-| `tls_failed` | 检查端口、隐式 TLS 或 STARTTLS、证书主机名和信任链 |
-| `auth_failed` | 核对 SMTP 服务是否已开启、认证机制、登录名和授权码 |
-| `delivery_failed sent=unknown` | 先查服务商回执，避免重复投递 |
-| `accepted` | 服务端已接受，仍需确认收件箱 |
+| `accepted` | SMTP 服务器已接收，请到收件箱核对送达和显示名称 |
+| `tls` | 核对加密模式、端口、主机名和证书链 |
+| `auth` | 核对 SMTP 权限、登录名、认证机制或授权码 |
+| `temporary` | 检查网络、超时或服务商的临时限制，先核对是否已送达 |
+| `permanent` | 核对发件人、收件地址及服务商的投递策略 |
+
+若本人复核需要邮件验证码，先确认新账号能够送达再保存。清空列表前也要确认可以通过核心的本机测试邮箱完成后续复核。

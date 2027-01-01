@@ -20,7 +20,7 @@ npm run docs:build
 npm run docs:preview
 ```
 
-`docs:check` 使用 Node.js 内置模块核对配置示例、字段表、文档链接和锚点。文档作为平台的 `website/` 子模块时，还会核对上级目录中的 `config.example.json` 和 `docker-compose.yml`，并通过主仓 Go 源码执行 `core check-config`，逐份验证精简版和完整版。独立仓库如有可信的本地核心程序，可设置 `CYCTF_CORE` 为其绝对路径执行相同检查。`docs:build` 生成 `.vitepress/dist/` 并检查页面和静态资源。
+`docs:check` 使用 Node.js 内置模块核对 14 个基础设施字段、28 个后台设置字段、文档链接和锚点。文档作为平台的 `website/` 子模块时，还会核对上级目录中的 `config.example.json` 、`docker-compose.yml` 和可用的 OpenAPI 契约，并通过主仓 Go 源码执行 `core check-config`，逐份验证精简版和完整版。独立仓库如有可信的本地核心程序，可设置 `CYCTF_CORE` 为其绝对路径执行相同检查。`docs:build` 生成 `.vitepress/dist/` 并检查页面和静态资源。
 
 要在本机预览 GitHub Pages 的子路径，可在同一终端运行以下命令。
 

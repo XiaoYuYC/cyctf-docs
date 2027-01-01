@@ -1,10 +1,10 @@
 # 靶机驱动与直连端口
 
-`arena.type` 决定调度方式。镜像、端口和资源要求跟随后台的题目版本保存。个人赛、团队赛、试解权限和判题规则保持一致。
+打开 **办赛后台 → 认证与策略 → 动态题靶机设置**，选择驱动和对外主机。保存到 PostgreSQL 后立即生效，不需要修改 `config.json` 或重启核心。镜像、端口和资源要求跟随后台的题目版本保存。个人赛、团队赛、试解权限和判题规则保持一致。
 
-| `arena.type` | 适用场景 | 题目入口 |
+| 后台模式 | 适用场景 | 题目入口 |
 | --- | --- | --- |
-| `""` 或省略 | 只开无环境题 | 不连接 Docker 或 Kubernetes |
+| 关闭（默认） | 只开无环境题 | 不连接 Docker 或 Kubernetes |
 | `docker` | 受控单机搭建、试解可信模板 | HTTP 和裸 TCP 各占用一个独立宿主机端口 |
 | `kubernetes` | 正式对外赛推荐 | 独立 k3s 集群，使用 NodePort Service 直连 HTTP 与 TCP |
 
@@ -28,19 +28,11 @@
 :::
 
 1. 准备支持 API `v1.44` 的 Linux Docker Engine。选定独占的端口段，避开站点、系统服务和其他站点用端口。
-2. 在[只读配置](./config-json.md)中填入以下结构。服务协议、容器端口、镜像、内存、并发及 Flag 规则在后台配置。
-3. 在 `core.volumes` 启用 `./config.json:/etc/cyctf/config.json:ro`。根据下文选择一种授权方式，再执行 `docker compose up -d --force-recreate core edge`。数据库保持原样。
+2. 在部署层选择下面一种授权方式。如果修改了编排、挂载或 Docker 接口地址，执行 `docker compose up -d --force-recreate core edge`。默认接口路径是 `/var/run/docker.sock`，仅选择单机模式不会授予访问权限。
+3. 在后台选择「单机 Docker」，填写选手可达的主机名或 IP。本机测试可以填写 `127.0.0.1`。高级设置默认使用 `24000–24999`，槽位和内存池为 `0` 时自动测算。
+4. 点击「连通性与容量预检」可检查当前表单或已保存设置。预检不会创建网桥或更新运行中的驱动。新部署若仅提示网桥尚未建立，先复核并保存，再次预检，核对可用节点、槽位和内存。
 
-```json
-{
-  "arena": {
-    "type": "docker",
-    "publicHost": "127.0.0.1"
-  }
-}
-```
-
-**方式一，受限代理。** 将 `arena.docker.socket` 设为仅核心可达的 `http://socket-proxy:2375`。自动容量需要允许 `GET /info`。按策略限制网络查询与创建、本地镜像检查、受管容器列表、检查、创建、启动、停止和删除。按需拉取需允许 `POST /images/create`，仅接受 `fromImage` 指定的镜像，禁止导入任意地址或上传数据。禁用通用转发、构建、执行命令和宿主挂载。允许创建容器的代理还须检查请求体。关闭请求和响应正文日志，保护动态值。不要给核心额外挂载 Socket。
+**方式一，受限代理。** 将[只读配置](./config-json.md)顶层的 `dockerSocket` 或核心环境变量 `TIDE_DOCKER_SOCKET` 设为仅核心可达的 `http://socket-proxy:2375`。自动容量需要允许 `GET /info`。按策略限制网络查询与创建、本地镜像检查、受管容器列表、检查、创建、启动、停止和删除。按需拉取需允许 `POST /images/create`，仅接受 `fromImage` 指定的镜像，禁止导入任意地址或上传数据。禁用通用转发、构建、执行命令和宿主挂载。允许创建容器的代理还须检查请求体。关闭请求和响应正文日志，保护动态值。不要给核心额外挂载 Socket。
 
 **方式二，直连本机 Socket。** 仅限接受单机风险的管理员。取消根目录编排中 `core.group_add` 和 `core.volumes` 下 Socket 挂载这两行注释。在部署目录的 `.env` 设置 `DOCKER_GID` 为下列命令输出的数字。保持核心非 root，不要放宽宿主 Socket 的权限。
 
@@ -63,35 +55,18 @@ stat -c '%g' /var/run/docker.sock
 1. 在独立节点部署支持 ValidatingAdmissionPolicy 的 Kubernetes，启用 Calico NetworkPolicy。给不应运行题目的节点添加 `NoSchedule` 或 `NoExecute` 污点。不要给核心机或控制面开放题目端口。
 2. 让 `publicHost` 指向可达的节点地址或透传 TCP 的四层入口。为调度器保留专用端口段，默认 `30000–32767`。避免其他 Service 抢占该范围。不要把相同地址部署在主站 Cookie 的作用域内。
 3. 在所有可调度节点注册 `runsc`，使用默认 `tide-runsc`。如使用自定义 RuntimeClass，核对集群中的处理器与生成声明。普通 k3s/k3d 测试可写 `"runtimeClass": ""`，此时计划不创建 RuntimeClass，Pod 采用节点默认运行时。不要把该测试配置用于不可信题目。
-4. 从平台源码仓库的 `deploy/arena/inventory.example.json` 准备无凭据计划。它和配置中的 `arena` 对象结构相同。选定 `type`、`publicHost` 和 `kubernetes.server`，按需调整命名空间、端口范围和运行时。首次生成计划可同时省略 `ca` 和 `token`。
+4. 在后台选择「独立 Kubernetes」，填写对外主机名、HTTPS API 地址和需要覆盖的高级项。点击「导出 k3s 隔离清单」，本人复核后复制或下载 JSON。此步骤无需 CA 和令牌，清单中不会包含这两项。选择目标集群的管理上下文，审阅后执行 `kubectl apply -f tide-arena.json`。
 
-```bash
-bin/core arena-plan < deploy/arena/inventory.example.json
-```
+也可使用源码中的 `deploy/arena/inventory.example.json` 准备无凭据的规划参数，通过 `bin/core arena-plan` 从标准输入读取。该文件仅供离线生成清单，不控制运行中的驱动。
 
-先审阅输出，再由集群管理员在目标集群应用资源。示例使用保留域名，需替换成实际地址。不要把管理凭据放进计划。调度账号为 `tide-control` 中的 `tide-scheduler`，只授予集群级 `nodes` 的 `get/list` 和题目命名空间内必要操作。它不能读取或列出 Secret，不能进入容器、读取日志或编辑网络策略。
+示例使用保留域名，需替换成实际地址。不要把管理凭据放进计划。调度账号为 `tide-control` 中的 `tide-scheduler`，只授予集群级 `nodes` 的 `get/list` 和题目命名空间内必要操作。它不能读取或列出 Secret，不能进入容器、读取日志或编辑网络策略。
 
 ### 配置核心与切换驱动
 
-把下面结构放在 `config.json` 中，替换示意地址、CA 和令牌。可选字段及默认值见[完整配置表](./config-json.md)。
-
-```json
-{
-  "arena": {
-    "type": "kubernetes",
-    "publicHost": "challenge.example.org",
-    "kubernetes": {
-      "server": "https://k3s.example.org:6443",
-      "ca": "请替换为集群 CA 的 PEM 证书正文",
-      "token": "请替换为受限服务账号的令牌"
-    }
-  }
-}
-```
-
-- 令牌由管理员签发并在过期前轮换。证书正文中的换行用 `\n` 表示。配置只读挂载到核心，不授予题目容器集群身份。
-- 从 Docker 切换时，先停收申请并撤回队列，回收所有实例，确保旧环境没有未释放记录。保留同一数据库、KEK、赛事和题目版本。题目使用各节点能拉取的同一仓库 manifest 摘要，本机镜像 ID 不能直接迁到集群。
-- 若已预填两组参数且入口主机名相同，只需切换 `arena.type`。若本机使用回环地址，还需调整 `arena.publicHost`。撤销 Docker 的组和 Socket 授权，执行 `docker compose up -d --force-recreate core`。确认容量刷新，再用 HTTP 与 TCP 各做一次试解和回收。驱动不会迁移运行中的进程。
+1. 在表单中粘贴 CA 公共证书的 PEM 正文和受限服务账号令牌。证书保留原始换行。可选字段和默认值见[后台运行设置](./config-json.md#runtime-settings)。
+2. 对当前表单执行预检。预检会读取可调度节点、核对权限、隔离策略、配额、实例和端口，不创建工作负载或改变现有分配。检查失败项后再保存。令牌到期前须轮换。更换 API 地址或 CA 需重新输入令牌。
+3. 从 Docker 切换时先暂停申请，撤回排队请求，回收全部实例和试解环境。后台发现未释放记录时会返回 `409`。保留同一数据库、KEK、赛事和题目版本。请用仓库 manifest 摘要，本机镜像 ID 无法直接迁入集群。
+4. 本人复核后保存。系统只保留当前驱动配置并立即刷新容量，不迁移运行中的进程。确认新池健康，再用 HTTP 和 TCP 各做一次试解和回收。若原先挂载了 Docker 套接字或授予了代理权限，应在部署层撤销并重建相应容器。
 
 ### 自动容量
 

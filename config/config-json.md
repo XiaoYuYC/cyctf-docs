@@ -1,11 +1,11 @@
 # config.json 配置参考
 
-**默认无需创建配置文件。** 镜像内置 `{}`。自定义核心时只需挂载一份只读 `config.json`，邮件账号、靶机控制材料、数据库口令和 KEK 都能直接写入其中。各分组均可省略，启用邮件或动态题时需补齐对应必填项。
+**默认部署不需要创建 `config.json`。** 镜像内置 `{}`，只有覆盖监听地址、存储目录、数据库、主密钥或 Docker 接口等 14 个基础设施字段时才需要这个文件。
 
-[人机验证](./captcha.md) 直接在办赛后台「认证与策略」设置，保存到 PostgreSQL。无需重启，不要在本文件中添加 `captcha` 字段。
+邮件、附件外链、动态题靶机共 28 个字段由平台管理员在 **办赛后台 → 认证与策略** 管理。和[人机验证](./captcha.md)一样，它们保存在 PostgreSQL，保存后即时生效，无需重建容器。见[后台运行设置](#runtime-settings)。
 
-::: warning 升级前核对
-切换前先回收旧实例并关闭旧端口。两种驱动共用 `arena.publicHost`，集群使用单个 API 地址。旧的逐节点配置及 `*File` 字段即使留空也会被拒绝。请删除这些字段，将需要的值内联。内置数据库建议继续使用自动生成的凭据，已有站点必须沿用原 KEK 和库名。实际配置可能包含全部核心凭据，请勿打印、提交或写入镜像。
+::: warning 从旧版本升级
+在旧驱动仍可用时先回收所有实例和排队请求。确认具备可恢复备份、原 KEK、管理员复核方式和安全保管的服务凭据。迁移 `032` 只创建空设置，不导入旧文件。请在启动新版核心前从 JSON 删除 `mail`、`storage.trustedFiles` 和 `arena`，即使是空值也不能保留。自定义 Docker 接口改用顶层 `dockerSocket`。按[升级步骤](../ops/production.md)迁移数据库，再到后台重新录入并验证。
 :::
 
 ## 挂载与加载顺序
@@ -21,27 +21,20 @@
 4. **站点来源 `TIDE_ORIGIN` 和库名 `PGDATABASE` 只通过环境变量设置**。根目录 Compose 可从 `.env` 读取，分别默认 `http://127.0.0.1:8080` 和 `tide_exercise`。直接运行 `serve` 或 `migrate` 时必须提供 `TIDE_ORIGIN`。启用 JSON 且未设置 `PGDATABASE` 时默认 `tide_live`，显式空值无效。核心不会自行读取 `.env`。
 
 ::: info 纯环境变量部署
-未设置 `TIDE_CONFIG` 或其值为空时，不应用 JSON 默认值。`scripts/local`、`scripts/lab` 和加固编排仍可使用环境变量指定独立凭据文件。`TIDE_DB_PASSWORD`、`TIDE_KEK`、`TIDE_SMTP`、`TIDE_ARENA` 这四个路径变量在 JSON 配置下不生效。
+未设置 `TIDE_CONFIG` 或其值为空时，原有部署仍可通过 `TIDE_DB_PASSWORD`、`TIDE_KEK` 指定凭据文件路径。启用 JSON 时这两个路径变量不参与解析。无论是否使用 JSON，三组后台设置都只从 PostgreSQL 加载。
 :::
 
 ## 精简版 config.json
 
-只在本机试解时，选择 Docker 并填入参赛者能够访问的主机名或 IP。下面使用本机回环地址。远程浏览器访问时须换成靶机地址，并先按[靶机配置](./arena.md)授权核心访问 Docker Engine。只办静态题时直接用 `{}` 即可。
+使用全部默认值。直接运行根目录 Compose 的效果与下例相同。
 
 ```json
-{
-  "arena": {
-    "type": "docker",
-    "publicHost": "127.0.0.1"
-  }
-}
+{}
 ```
 
 ## 完整版 config.json
 
-下例在主仓 `config.example.json` 的基础上展示一个 465 端口的 SMTP 账号。**无需真实发信时，请将 `mail.accounts` 改回 `[]`**。启用发信时，替换示例主机、邮箱、登录名和授权码占位符。请勿直接使用示例投递。
-
-动态题默认关闭。使用 Kubernetes 时将 `arena.type` 改为 `"kubernetes"`，换成实际的 `publicHost`，并填写 `server`、`ca` 和 `token`。不使用的分组可以省略。
+以下 14 项全部可选。仅保留需要覆盖的项即可。口令和主密钥留空时使用现有只读挂载，示例中不含真实凭据。
 
 ```json
 {
@@ -52,8 +45,7 @@
   },
   "storage": {
     "home": "/var/lib/tide",
-    "files": "/srv/files",
-    "trustedFiles": []
+    "files": "/srv/files"
   },
   "database": {
     "host": "db",
@@ -67,50 +59,11 @@
   "security": {
     "kek": ""
   },
-  "mail": {
-    "accounts": [
-      {
-        "host": "smtp.example.invalid",
-        "port": 465,
-        "from": "sender@example.invalid",
-        "senderName": "创宇 CTF",
-        "login": "sender@example.invalid",
-        "password": "<SMTP_AUTH_CODE>",
-        "tls": "auto",
-        "bypassCertVerify": false,
-        "provider": "",
-        "accountPerMinute": 10,
-        "providerPerMinute": 30,
-        "domainPerMinute": 20
-      }
-    ]
-  },
-  "arena": {
-    "type": "",
-    "publicHost": "127.0.0.1",
-    "docker": {
-      "socket": "/var/run/docker.sock",
-      "firstPort": 24000,
-      "lastPort": 24999,
-      "slots": 0,
-      "poolMiB": 0,
-      "network": "cyctf-challenges",
-      "runtime": ""
-    },
-    "kubernetes": {
-      "server": "https://k3s.example.invalid:6443",
-      "ca": "",
-      "token": "",
-      "namespace": "tide-arena",
-      "firstPort": 30000,
-      "lastPort": 32767,
-      "runtimeClass": "tide-runsc"
-    }
-  }
+  "dockerSocket": "/var/run/docker.sock"
 }
 ```
 
-字段表中，**可选（有默认值，不可设空）** 表示省略后使用默认值，显式清空会报错。嵌套表的**必填**仅针对已启用的驱动或已添加的邮件账号。`[]` 表示数组的每个元素。
+字段表中，**可选（有默认值，不可设空）** 表示省略后使用默认值，显式清空会报错。其余字段的留空行为见各行。
 
 ## server · 站点入口
 
@@ -126,7 +79,6 @@
 | --- | --- | --- | --- | --- | --- |
 | `storage.home` | 字符串 | 可选（有默认值，不可设空） | `/var/lib/tide` | `TIDE_HOME` | 核心私有状态目录，根目录 Compose 对应 `./data/state` |
 | `storage.files` | 字符串 | 可选（有默认值，不可设空） | `/srv/files` | `TIDE_FILES` | 附件目录。核心读写、入口只读，二者共享 `./data/files` |
-| `storage.trustedFiles` | 字符串数组 | 可选 | `[]` | `TIDE_TRUSTED_FILES` | 用 `[]` 清空可信附件主机列表。环境变量用英文逗号分隔。填写主机名或 IP，不写 URL 或路径 |
 
 ## database · PostgreSQL
 
@@ -150,24 +102,42 @@
 
 配置内联 KEK 时必须以 `:ro` 挂载 `config.json`。仅对可写挂载上的文件设置 `0400` 不能通过检查。默认回退的凭据文件须由当前用户持有、权限 `0400`，KEK 文件也必须只读挂载。详见[密钥保管](./secrets-and-tls.md)。
 
-## mail · 出站邮件
+## dockerSocket · Docker 接口
 
 | 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
 | --- | --- | --- | --- | --- | --- |
-| `mail.accounts` | 对象数组 | 可选 | `[]` | `—` | 省略或为空数组时使用本机测试邮箱。配置 1 至 50 个账号启用 [SMTP 发信](./secrets-and-tls.md#smtp) |
+| `dockerSocket` | 字符串 | 可选（有默认值，不可设空） | `/var/run/docker.sock` | `TIDE_DOCKER_SOCKET` | 顶层字段。规范的绝对套接字路径，或仅核心可访问的 `http://` 受限代理地址，不含凭据、路径、查询或片段 |
+
+后台只读展示这个地址。指定地址不会自动挂载 Socket 或开启动态题。若用代理，在 `core.environment` 显式传入变量或挂载自定义 JSON。参见[Docker 授权方式](./arena.md)。
+
+<a name="runtime-settings"></a>
+
+## 后台运行设置 {#runtime-settings}
+
+以下为后台表单与 API 的字段名，**不要粘贴到配置文件中**。各次保存、试投、预检和导出都需要平台管理权限、本人复核与当前版本。如果版本已变，请重读确认后再操作。服务端只返回口令与令牌是否已保存。后台设置表中的必填条件指添加账号或启用相应驱动时的要求。
+
+### 附件可信外链
+
+| 后台字段 | 类型 | 是否必填 | 默认值与约束 |
+| --- | --- | --- | --- |
+| `trustedFiles` | 字符串数组 | 保存时必填 | 默认 `[]`，最多 256 项。每项仅填纯主机名或 IP，不带协议、端口、路径或通配符。仅允许对应主机的 HTTPS 外链 |
+
+保存空列表关闭所有外链。移除主机后，旧链接也停止提供，已上传到平台的附件仍可用。
 
 ### mail.accounts[] · 每个发信账号
+
+在「出站邮件设置」中管理 0 至 50 个账号。清空并保存后会清除已存口令并切回本机测试邮箱。
 
 | 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
 | --- | --- | --- | --- |
 | `host` | 字符串 | 必填 | SMTP 主机名，不带协议和端口，须与证书匹配 |
 | `port` | 整数 | 必填 | 1 至 65535。自动模式下 465 使用隐式 TLS，其他端口（含 587）使用 STARTTLS |
-| `tls` | 字符串 | 可选 | 默认 `"auto"`，留空等效。`"implicit"` 强制隐式 TLS，`"starttls"` 强制先连接再升级，均要求 TLS 1.2 或更高版本 |
-| `bypassCertVerify` | 布尔值 | 可选 | 默认 `false`。仅可省略或设为 `false`。核心与探针都拒绝 `true`，始终校验证书链和主机名 |
+| `tls` | 字符串 | 可选 | 默认 `"auto"`。`"implicit"` 强制隐式 TLS，`"starttls"` 强制先连接再升级，均要求 TLS 1.2 或更高版本 |
+| `bypassCertVerify` | 布尔值 | 可选 | 默认 `false`。仅可省略或设为 `false`。核心拒绝 `true`，始终校验证书链和主机名 |
 | `from` | 字符串 | 必填 | 服务商允许的单个裸邮箱地址，用作 SMTP 信封发件人 |
 | `senderName` | 字符串 | 可选 | 默认 `""`。仅影响邮件头，最多 120 个字符，可用中文。禁止纯空白、控制字符、格式控制符和换行 |
 | `login` | 字符串 | 必填 | 非空登录名，同一服务商下不得重复 |
-| `password` | 字符串 | 必填 | 非空 SMTP 口令或专用授权码 |
+| `password` | 字符串 | 首次或更换目标时必填 | SMTP 口令或授权码，最多 4096 字节。同一服务商、登录名、主机和端口留空沿用 |
 | `provider` | 字符串 | 可选 | 默认按主机名归组，同一主机只能归属一个服务商 |
 | `accountPerMinute` | 正整数 | 可选 | 默认 `10`，单账号每分钟发送上限 |
 | `providerPerMinute` | 正整数 | 可选 | 默认 `30`，同一服务商的账号共享且设置须一致 |
@@ -175,22 +145,19 @@
 
 账号认证优先使用 `AUTH PLAIN`，只提供 `LOGIN` 时自动改用 `AUTH LOGIN`。若认证被拒绝，先核对授权码和账号权限。详见[端口选择及验证步骤](./secrets-and-tls.md#smtp)。
 
-## arena · 动态题
+### 动态题靶机
 
-只初始化所选驱动。未选中的分组不会连接服务或检查凭据，但仍须符合 JSON 结构。切换前请回收旧实例，详见[靶机驱动与直连端口](./arena.md)。
+| 后台字段 | 类型 | 是否必填 | 默认值与约束 |
+| --- | --- | --- | --- |
+| `type` | 字符串 | 保存时必填 | 默认 `""`，表示关闭。`docker` 用于受控试解，`kubernetes` 用于独立集群 |
+| `publicHost` | 字符串 | 启用时必填 | 可达的主机名或 IP，不带协议、端口、路径或 IPv6 方括号。请与主站隔离 |
 
-| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
-| --- | --- | --- | --- | --- | --- |
-| `arena.type` | 字符串 | 可选 | `""` | `—` | 留空关闭动态题，`docker` 用于单机试解，`kubernetes` 用于独立集群 |
-| `arena.publicHost` | 字符串 | 启用靶机时必填 | `""` | `—` | 两种驱动共用，填可达的小写主机名或 IP，不带协议、端口、路径或 IPv6 方括号。请与主站隔离 |
-| `arena.docker` | 对象 | 可选 | `{}` | `—` | 所有子字段均有默认值。还需单独授予核心访问 Engine 的权限 |
-| `arena.kubernetes` | 对象 | 选择 kubernetes 时必填 | `{}` | `—` | 连接一个独立集群，节点由集群调度器自动选择 |
+仅保存当前驱动的设置。切换、关闭或修改前，须撤回排队请求、回收试解环境与所有未释放的实例，否则返回 `409`。保存成功后立即预检。详见[切换步骤](./arena.md)。
 
 ### arena.docker · 单机 Docker
 
 | 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
 | --- | --- | --- | --- |
-| `socket` | 字符串 | 可选 | 默认 `/var/run/docker.sock`，也可用可信私网内的 `http://` 受限代理，不含用户信息、路径或查询参数 |
 | `firstPort` | 整数 | 可选 | 默认 `24000`，宿主机端口池起点，至少 1024 |
 | `lastPort` | 整数 | 可选 | 默认 `24999`，不小于起点且不超过 65535 |
 | `slots` | 整数 | 可选 | 默认 `0`，用 Engine 的 CPU 与内存测算等价槽位，正整数指定上限 |
@@ -203,26 +170,26 @@
 | 嵌套字段 | 类型 | 是否必填 | 默认值与约束 |
 | --- | --- | --- | --- |
 | `server` | 字符串 | 必填 | Kubernetes API 的 HTTPS 地址，可含端口，禁止用户信息、路径、尾斜杠、查询和片段 |
-| `ca` | 字符串 | 必填 | 集群 CA 的 PEM 证书正文。JSON 字符串内用 `\n` 表示换行，无需额外 Base64 编码 |
-| `token` | 字符串 | 必填 | 受限 ServiceAccount 的 Bearer 令牌，至少 20 字节，不能包含空白或控制字符，不含 `Bearer ` 前缀 |
+| `ca` | 字符串 | 必填 | 集群 CA 的 PEM 证书正文。表单中保留原始换行，无需额外 Base64 编码 |
+| `token` | 字符串 | 首次或更换目标时必填 | 受限 ServiceAccount 令牌，至少 20 字节，无空白和控制字符。同一 API 地址和 CA 留空沿用 |
 | `namespace` | 字符串 | 可选 | 默认 `tide-arena`，1 至 63 位小写字母、数字或连字符，首尾须为字母或数字。禁止 `default`、`kube-system`、`kube-public`、`kube-node-lease`、`tide-control` |
 | `firstPort` | 整数 | 可选 | 默认 `30000`，NodePort 起点，至少 1024 |
 | `lastPort` | 整数 | 可选 | 默认 `32767`，不小于起点且不超过 65535，整段必须在集群实际允许的 NodePort 范围内 |
 | `runtimeClass` | 字符串 | 可选 | 默认 `tide-runsc`。可填合法的 RuntimeClass 名称。显式 `""` 不设置 `runtimeClassName`，适用于普通 k3s/k3d 测试 |
 
-HTTP 与 TCP 各占一个独立端口。集群端口池全群共享，扩容不会增加端口数量。核心按节点可分配的 CPU、内存自动汇总容量，不需要填写节点清单。`TIDE_ARENA` 在纯环境变量部署中指向一份权限为 `0400` 的独立文件，内容就是上述 `arena` 对象本身，无外层 `arena` 键。
+HTTP 与 TCP 各占一个独立端口。集群端口池全群共享，扩容不会增加端口数量。核心按节点可分配的 CPU、内存自动汇总容量，不需要填写节点清单。导出隔离清单可省略 CA 和令牌，保存和连通性预检需要有效凭据。退出 Kubernetes 模式并保存会删除令牌。
 
 ## 哪些命令读取配置
 
 | 命令 | 读取范围 |
 | --- | --- |
 | `migrate` | 使用结构账号应用迁移，不需要回退的 KEK 文件 |
-| `serve` | 使用运行账号，核对结构和只读 KEK，按配置启用邮件和靶机 |
+| `serve` | 使用运行账号，核对结构和只读 KEK，从 PostgreSQL 加载邮件、可信外链与靶机驱动 |
 | `probe` | 从 `server.addr` 取端口，请求本机 `127.0.0.1` 的 `/healthz`，不连接数据库、SMTP 或集群 |
 
 以上命令都会先核对文件和 JSON 结构。`probe` 只做健康请求，不能代替 `serve` 对凭据与运行配置的校验。
 
-用 `TIDE_ORIGIN=http://127.0.0.1:8080 bin/core check-config < config.json` 可在源码构建后检查 JSON 结构和所选驱动参数。命令不读取回退密钥，不验证只读挂载、网络连通性或实际权限。
+用 `TIDE_ORIGIN=http://127.0.0.1:8080 bin/core check-config < config.json` 可在源码构建后检查 JSON 结构和基础设施参数。命令不读取回退密钥，不验证只读挂载、网络连通性或实际权限。
 
 ## Compose 宿主机参数
 
