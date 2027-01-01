@@ -38,6 +38,33 @@
 
 核对 `GET /api/v1/platform` 的名称、版本和服务时间、报名登录、收件、下载和动态题的实际可用性。确认比赛规则、人员和联系方式后再开放报名。
 
+## 已有 Compose 站点升级数据库
+
+**新建空库无需手动操作。** 升级已有站点时，先暂停外部访问、停止写入并做可恢复的整站备份。已有数据目录不会再次运行空库初始化。以下命令适用于根目录 Compose 自带的数据库和角色。在原部署目录执行，沿用原 `.env`、库名、KEK 和整套 `data/`。外部数据库请使用自己的结构账号与独立迁移任务。
+
+```bash
+(
+  set -eu
+  test -f ./data/db/roles/schema
+  docker compose pull
+  docker compose stop edge core
+  docker compose up -d --wait db
+  docker compose run --rm --no-deps -T --user 70:70 \
+    -v "$PWD/data/db/roles/schema:/schema-password:ro" \
+    -e TIDE_CONFIG= -e TIDE_DB_PASSWORD=/schema-password \
+    -e TIDE_ADDR=0.0.0.0:8080 -e TIDE_HOME=/var/lib/tide \
+    -e TIDE_FILES=/srv/files -e TIDE_KEK=/run/tide/kek \
+    -e PGHOST=db -e PGUSER=tide_schema -e PGSSLMODE=disable core migrate
+  docker compose up -d --wait
+)
+```
+
+只有一次性迁移容器使用结构账号。它按口令文件的属主运行，跳过自定义站点配置，迁移不读取 KEK。常驻核心仍使用 `tide_runtime`。任何一步失败都应先核对库名、角色、目录和镜像版本，勿删除数据目录。回滚时用升级前的镜像和同一恢复点的数据，不能直接用旧核心打开已升级的数据库。
+
+## 开放注册前验证
+
+在办赛后台「认证与策略」选择[人机验证](../config/captcha.md)。外网受限时优先选内置拼图或工作量证明。使用外部服务时核对站点公钥、域名和浏览器脚本加载情况，保留管理员会话，另开浏览器试发邮件和登录。将数据库和对应的 KEK 一并纳入备份范围，分开保管。
+
 ## 回滚决策
 
 1. 暂停比赛和入口，停止写入。保留故障时间、最后接收序号、待判数量、程序与结构摘要以及审计记录。撤销失效授权，确认动态实例回收。

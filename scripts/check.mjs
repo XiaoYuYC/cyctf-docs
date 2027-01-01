@@ -29,6 +29,14 @@ assert.ok(smtpBlock && isDeepStrictEqual(JSON.parse(smtpBlock[1]),
 for (const term of ['465', '587', 'implicit', 'starttls', 'AUTH LOGIN', 'AUTH PLAIN', 'TLS 1.2', '证书']) {
   assert.ok(tlsPage.includes(term), `缺少 SMTP 配置说明 ${term}`)
 }
+const captchaPage = read('config/captcha.md')
+for (const term of ['认证与策略', 'PostgreSQL', 'none', 'slider', 'pow', 'turnstile', 'recaptcha',
+  '14 至 24', '120 秒', 'www.recaptcha.net', 'www.gstatic.com', 'v2', 'v3', '0.5', 'protectLogin']) {
+  assert.ok(captchaPage.includes(term),
+    `缺少人机验证说明 ${term}`)
+}
+assert.ok(!('captcha' in example) && !('captcha' in simple), '人机验证只在管理后台设置')
+assert.ok(read('.vitepress/config.mts').includes("link: '/config/captcha'"), '人机验证缺少导航入口')
 const nonEmpty = '可选（有默认值，不可设空）'
 const requirements = {
   'server.addr': [nonEmpty, 'TIDE_ADDR'],

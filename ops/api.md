@@ -15,6 +15,14 @@
 
 本机演练可以先用[快速部署](../guide/quick-start.md)中的 HTTP 命令检查 `GET /api/v1/platform`。正式业务请求不可使用演示账号或关闭证书校验。
 
+## 人机验证与邮箱
+
+`GET /platform` 的 `captcha` 对象说明当前方式、登录保护开关和公开参数。管理员通过 `GET /platform/captcha-policy` 查看策略及密钥保存状态，使用同一路径的 `PUT` 更新，须携带当前版本并完成本人复核。
+
+- 内置验证先 `POST /identity/captcha`，再 `POST /identity/captcha/verify` 换取短期 `captchaToken`，两次请求和后续提交须使用相同的浏览器 Cookie。
+- 第三方服务使用官方组件返回的凭据，直接作为 `captchaToken`。不要把服务端密钥发给浏览器。
+- 启用时，申请邮箱验证码、激活链接和重置链接均须携带该字段，密码登录取决于 `protectLogin`。收到 `422 CAPTCHA` 时重新读取策略并验证，收到 `429` 时等候再试。详见[人机验证](../config/captcha.md)。
+
 ## 提交与回执
 
 以下路径相对于 `/api/v1`，花括号表示需要替换的路径参数。

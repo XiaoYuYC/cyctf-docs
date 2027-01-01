@@ -41,6 +41,8 @@ Compose 会在编排文件旁自动创建 `./data/db`、`./data/keys`、`./data/
 curl -fsS --noproxy '*' http://127.0.0.1:8080/api/v1/platform
 ```
 
+需要限制邮箱验证码、激活邮件和重置邮件的申请频率时，可在办赛后台「认证与策略」设置[人机验证](../config/captcha.md)。无需外网时可选拼图滑块或工作量证明。
+
 ## 自定义站点
 
 公网访问请先配置[宿主机 Nginx 的 TLS、HSTS 和 SSE 转发](../config/secrets-and-tls.md#reverse-proxy)。使用默认端口和库名时，`.env` 中只需写 `TIDE_ORIGIN=https://ctf.example.org`。也可复制 `.env.example` 或设置环境变量。下面列出三项常用设置。
