@@ -218,6 +218,7 @@ for (const [, target] of read('index.md').matchAll(/^\s+link: \/(.*)$/gm)) {
 }
 for (const file of pages) {
   const source = read(file).replace(/^```[^\n]*\n[\s\S]*?^```$/gm, '')
+  assert.ok(!source.includes('{{'), `${file} 含 Vue 插值，命令模板请使用独立代码块`)
   for (const [, target, fragment] of source.matchAll(/\]\(([^)#\s]+)(?:#([^)]+))?\)/g)) {
     if (target.startsWith('https://')) continue
     const dest = resolve(site, dirname(file), target)
@@ -240,6 +241,10 @@ if (process.argv.includes('--built')) {
   for (const file of pages) {
     const page = file.replace(/\.md$/, '.html')
     const html = readFileSync(resolve(dist, page), 'utf8')
+    if (file !== 'index.md') {
+      const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1]
+      assert.ok(main && /<h1\b/.test(main) && /<p\b/.test(main), `${page} 未渲染正文`)
+    }
     const url = new URL(base + page, origin)
     for (const [, value] of html.matchAll(/<(?:a|img|link|script)\b[^>]*?\s(?:href|src)="([^"]+)"/g)) {
       const target = new URL(value, url)

@@ -14,7 +14,7 @@
 直接挂载 Docker Socket 相当于授予核心宿主机高权限。端口对可达的客户端开放，HTTP 明文且没有网关票据。优先使用本机回环和可信镜像。远程试解需限制来源，使用与主站隔离的域名，避免共享主站 Cookie 或继承 HSTS。不要对公网开放 Docker API。
 :::
 
-1. 选定独占的端口段，避开站点、系统服务和其他站点用端口。预先将已审核镜像导入 Linux Docker Engine，需支持 API `v1.44`。驱动只检查本地镜像，不自动拉取。用 `docker image inspect --format '{{json .RepoDigests}}' 镜像名` 检查仓库摘要。
+1. 选定独占的端口段，避开站点、系统服务和其他站点用端口。预先将已审核镜像导入 Linux Docker Engine，需支持 API `v1.44`。驱动只检查本地镜像，不自动拉取。用 `docker image ls --digests 仓库名` 核对 `DIGEST` 列。
 2. 在[只读配置](./config-json.md)填入以下结构，并替换示例镜像。这里用全零摘要表示占位，不能直接运行。题库的 `imageDigest` 仅填写 `sha256:` 后的 64 位。服务协议和容器端口、内存、并发及 Flag 规则在后台配置。
 3. 在 `core.volumes` 启用 `./config.json:/etc/cyctf/config.json:ro`。根据下文选择一种授权方式，再执行 `docker compose up -d --force-recreate core edge`。数据库保持原样。
 
