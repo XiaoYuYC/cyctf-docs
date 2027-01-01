@@ -53,63 +53,65 @@
 }
 ```
 
+以下按 `serve` 或 `migrate` 选定角色、应用环境变量覆盖后的有效配置判断，**必填**表示必须通过 JSON 或环境变量提供。**可选（有默认值，不可设空）**表示省略时使用默认值，显式清空会报错，**可选**表示可以省略，也可按表中说明留空或关闭。
+
 ## server · 站点入口
 
-| 字段 | 类型 | JSON 默认值 | 环境变量 | 用途与约束 |
-| --- | --- | --- | --- | --- |
-| `server.addr` | 字符串 | `0.0.0.0:8080` | `TIDE_ADDR` | 核心监听地址，包含端口。根目录 Nginx 上游使用 `core:8080` |
-| `server.origin` | 字符串 | `""` | `TIDE_ORIGIN` | 服务和迁移必填。使用 http 或 https、域名或 IP 和可选端口。IPv6 加方括号。禁止路径、尾斜杠、查询参数和用户信息。仅 HTTPS 启用 Secure Cookie |
-| `server.accel` | 布尔值 | `true` | `TIDE_ACCEL` | 开启时经 Nginx 内部转发，关闭时由核心直接提供附件。环境变量 `1`、`true` 开启，`0`、`false` 或空字符串关闭 |
-| `server.web` | 字符串 | `""` | `TIDE_WEB` | Go 直接提供前端页面时填写构建目录。留空时由独立入口提供前端 |
+| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
+| --- | --- | --- | --- | --- | --- |
+| `server.addr` | 字符串 | 可选（有默认值，不可设空） | `0.0.0.0:8080` | `TIDE_ADDR` | 核心监听地址，包含端口。根目录 Nginx 上游使用 `core:8080` |
+| `server.origin` | 字符串 | 必填 | 无 | `TIDE_ORIGIN` | 使用 `http://` 或 `https://`、域名或 IP 和可选端口。IPv6 加方括号。禁止路径、尾斜杠、查询参数和用户信息。仅 HTTPS 启用 Secure Cookie |
+| `server.accel` | 布尔值 | 可选 | `true` | `TIDE_ACCEL` | 默认由 Nginx 转发附件。设为 `false` 时改由核心直传。环境变量 `1`、`true` 开启，`0`、`false` 或空字符串关闭 |
+| `server.web` | 字符串 | 可选 | `""` | `TIDE_WEB` | Go 直接提供前端页面时填写构建目录。留空时由独立入口提供前端 |
 
 ## storage · 数据和附件
 
-| 字段 | 类型 | JSON 默认值 | 环境变量 | 用途与约束 |
-| --- | --- | --- | --- | --- |
-| `storage.home` | 字符串 | `/var/lib/tide` | `TIDE_HOME` | 核心私有状态目录，对应 `state` 卷 |
-| `storage.files` | 字符串 | `/srv/files` | `TIDE_FILES` | 附件目录。核心读写、入口只读，两者须指向同一卷 |
-| `storage.trustedFiles` | 字符串数组 | `[]` | `TIDE_TRUSTED_FILES` | 可信附件主机列表。环境变量用英文逗号分隔。填写主机名或 IP，不写 URL 或路径 |
+| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
+| --- | --- | --- | --- | --- | --- |
+| `storage.home` | 字符串 | 可选（有默认值，不可设空） | `/var/lib/tide` | `TIDE_HOME` | 核心私有状态目录，对应 `state` 卷 |
+| `storage.files` | 字符串 | 可选（有默认值，不可设空） | `/srv/files` | `TIDE_FILES` | 附件目录。核心读写、入口只读，两者须指向同一卷 |
+| `storage.trustedFiles` | 字符串数组 | 可选 | `[]` | `TIDE_TRUSTED_FILES` | 用 `[]` 清空可信附件主机列表。环境变量用英文逗号分隔。填写主机名或 IP，不写 URL 或路径 |
 
 ## database · PostgreSQL
 
-| 字段 | 类型 | JSON 默认值 | 环境变量 | 用途与约束 |
-| --- | --- | --- | --- | --- |
-| `database.host` | 字符串 | `db` | `PGHOST` | 单个非空主机，不使用逗号拼接多个地址 |
-| `database.port` | 整数 | `5432` | `PGPORT` | 取值 1 至 65535，JSON 使用数字 |
-| `database.name` | 字符串 | `tide_live` | `PGDATABASE` | 指定非空数据库名，与初始化后的数据库同名 |
-| `database.sslMode` | 字符串 | `disable` | `PGSSLMODE` | 传给 pgx。示例通过同一主机的 Compose 默认网络连接数据库，跨主机时使用经验证的 TLS 配置 |
-| `database.runtimeUser` | 字符串 | `tide_runtime` | `PGUSER` | 服务和其他需要数据库的非迁移命令使用的受限账号 |
-| `database.runtimePasswordFile` | 字符串 | `/run/tide/runtime` | `TIDE_DB_PASSWORD` | 运行账号口令文件路径，权限 `0400` |
-| `database.schemaUser` | 字符串 | `tide_schema` | `PGUSER` | 仅 `migrate` 默认选用的结构账号 |
-| `database.schemaPasswordFile` | 字符串 | `/run/tide/schema` | `TIDE_DB_PASSWORD` | 结构账号口令文件路径，权限 `0400` |
+| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
+| --- | --- | --- | --- | --- | --- |
+| `database.host` | 字符串 | 可选（有默认值，不可设空） | `db` | `PGHOST` | 单个非空主机，不使用逗号拼接多个地址 |
+| `database.port` | 整数 | 可选（有默认值，不可设空） | `5432` | `PGPORT` | JSON 使用 1 至 65535 的整数，`0` 和空字符串均无效 |
+| `database.name` | 字符串 | 可选（有默认值，不可设空） | `tide_live` | `PGDATABASE` | 指定非空数据库名，与初始化后的数据库同名 |
+| `database.sslMode` | 字符串 | 可选 | `disable` | `PGSSLMODE` | 使用 `disable` 关闭数据库 TLS，省略时也采用此值。`""` 和空的 `PGSSLMODE` 均无效。跨主机连接应启用证书和主机名校验 |
+| `database.runtimeUser` | 字符串 | 可选（有默认值，不可设空） | `tide_runtime` | `PGUSER` | 服务和其他需要数据库的非迁移命令使用的受限账号 |
+| `database.runtimePasswordFile` | 字符串 | 可选（有默认值，不可设空） | `/run/tide/runtime` | `TIDE_DB_PASSWORD` | 运行账号口令文件路径，权限 `0400` |
+| `database.schemaUser` | 字符串 | 可选（有默认值，不可设空） | `tide_schema` | `PGUSER` | 仅 `migrate` 默认选用的结构账号 |
+| `database.schemaPasswordFile` | 字符串 | 可选（有默认值，不可设空） | `/run/tide/schema` | `TIDE_DB_PASSWORD` | 结构账号口令文件路径，权限 `0400` |
 
-同一个 `PGUSER` 或 `TIDE_DB_PASSWORD` 会覆盖当前命令选中的角色或口令路径。仅向实际需要的命令传递这些变量。`TIDE_DB_PASSWORD` 的值是路径，连接口令从该文件读取。
+账号和口令文件路径只对当前角色做非空校验。`migrate` 使用 `schemaUser` 和 `schemaPasswordFile`，`serve` 使用 `runtimeUser` 和 `runtimePasswordFile`。`PGUSER` 和 `TIDE_DB_PASSWORD` 分别覆盖所选角色的账号与口令文件路径，实际口令从文件读取。
 
 ## security · 主密钥
 
-| 字段 | 类型 | JSON 默认值 | 环境变量 | 用途与约束 |
-| --- | --- | --- | --- | --- |
-| `security.kekFile` | 字符串 | `/run/tide/kek` | `TIDE_KEK` | 须位于只读挂载上的 KEK 文件路径。32 字节非零随机密钥，以 64 个十六进制字符存储，文件权限 `0400` |
+| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
+| --- | --- | --- | --- | --- | --- |
+| `security.kekFile` | 字符串 | 可选（有默认值，不可设空） | `/run/tide/kek` | `TIDE_KEK` | 须位于只读挂载上的 KEK 文件路径。32 字节非零随机密钥，以 64 个十六进制字符存储，文件权限 `0400` |
 
 ## mail · 出站邮件
 
-| 字段 | 类型 | JSON 默认值 | 环境变量 | 用途与约束 |
-| --- | --- | --- | --- | --- |
-| `mail.smtpFile` | 字符串 | `""` | `TIDE_SMTP` | 留空使用本机测试邮箱。配置外部 SMTP 账号数组文件路径时，权限 `0400`。真实发信使用 STARTTLS，见[邮件设置](./secrets-and-tls.md#smtp) |
+| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
+| --- | --- | --- | --- | --- | --- |
+| `mail.smtpFile` | 字符串 | 可选 | `""` | `TIDE_SMTP` | 留空使用本机测试邮箱。配置外部 SMTP 账号数组文件路径时，权限 `0400`。真实发信使用 STARTTLS，见[邮件设置](./secrets-and-tls.md#smtp) |
 
 ## arena · 动态题
 
-| 字段 | 类型 | JSON 默认值 | 环境变量 | 用途与约束 |
-| --- | --- | --- | --- | --- |
-| `arena.configFile` | 字符串 | `""` | `TIDE_ARENA` | 留空仅支持无环境题。启用调度时填写靶机私有运行配置路径，权限 `0400`。含节点、镜像和控制材料路径，详见[独立靶机](./arena.md) |
+| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |
+| --- | --- | --- | --- | --- | --- |
+| `arena.configFile` | 字符串 | 可选 | `""` | `TIDE_ARENA` | 留空仅支持无环境题。启用调度时填写靶机私有运行配置路径，权限 `0400`。含节点、镜像和控制材料路径，详见[独立靶机](./arena.md) |
 
 ## 哪些命令读取配置
 
 | 命令 | 读取范围 |
 | --- | --- |
-| `migrate` | 校验站点配置，使用结构账号应用迁移，不读取 KEK 内容 |
+| `migrate` | 校验站点配置，使用结构账号应用迁移。要求 KEK 路径有效，但不读取密钥内容 |
 | `serve` | 使用受限运行账号，核对结构与只读 KEK，按各自路径加载邮件和靶机配置 |
-| `probe` | 从 `server.addr` 取端口，请求本机 `127.0.0.1` 的 `/healthz`，不需要数据库口令或 SMTP 文件 |
+| `probe` | 从 `server.addr` 取端口，请求本机 `127.0.0.1` 的 `/healthz`，无需站点来源、数据库口令或 SMTP 文件 |
 
 只要指定了配置文件，以上命令都会先做相同的文件与 JSON 结构检查。
 
@@ -117,13 +119,13 @@
 
 只下载 `docker-compose.yml` 即可启动。数据库镜像只在空卷首次启动时建库建表，核心仅挂载运行账号口令和 KEK。Compose 将站点来源和库名同时传给数据库初始化入口与核心，优先于 JSON。
 
-| 变量 | 默认值 | 作用 |
-| --- | --- | --- |
-| `COMPOSE_PROJECT_NAME` | 部署目录名 | 更改项目名会选择另一套卷 |
-| `TIDE_BIND_HOST` | `127.0.0.1` | 端口绑定的宿主机地址。仅在需要时开放指定接口 |
-| `TIDE_HTTPS_PORT` | `8443` | 发布到宿主机的端口，容器内始终为 `8443` |
-| `TIDE_ORIGIN` | `https://127.0.0.1:8443` | 不设置时自动跟随映射端口。显式配置时填浏览器实际来源，含非默认端口 |
-| `PGDATABASE` | `tide_exercise` | 新建库名。与数据卷中已创建的库保持一致，修改此值不会重命名库 |
+| 变量 | 是否必填 | 默认值 | 作用 |
+| --- | --- | --- | --- |
+| `COMPOSE_PROJECT_NAME` | 可选 | 部署目录名 | 更改项目名会选择另一套卷 |
+| `TIDE_BIND_HOST` | 可选 | `127.0.0.1` | 端口绑定的宿主机地址。仅在需要时开放指定接口 |
+| `TIDE_HTTPS_PORT` | 可选 | `8443` | 发布到宿主机的端口，容器内始终为 `8443` |
+| `TIDE_ORIGIN` | 可选 | `https://127.0.0.1:8443` | Compose 自动提供 `server.origin` 所需的来源，默认跟随映射端口。显式配置时填写浏览器实际来源，含非默认端口 |
+| `PGDATABASE` | 可选 | `tide_exercise` | 新建库名。与数据卷中已创建的库保持一致，修改此值不会重命名库 |
 
 可选的 `.env` 只填写需要的变量，禁止放入口令、私钥或 KEK。变更站点来源后用 `docker compose down` 和 `docker compose up -d` 重建服务，保留原项目名和命名卷。
 

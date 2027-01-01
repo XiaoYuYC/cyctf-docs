@@ -15,21 +15,68 @@ const fields = Object.entries(example).flatMap(([section, values]) => {
   assert.ok(values && typeof values === 'object' && !Array.isArray(values), `配置分组无效 ${section}`)
   return Object.entries(values).map(([name, value]) => [`${section}.${name}`, value])
 })
-assert.ok(fields.length, '配置示例不能为空')
+// 示例中的值反映一种部署方式，不能用它推断字段能否省略或清空。
+const nonEmpty = '可选（有默认值，不可设空）'
+const requirements = {
+  'server.addr': nonEmpty,
+  'server.origin': '必填',
+  'server.accel': '可选',
+  'server.web': '可选',
+  'storage.home': nonEmpty,
+  'storage.files': nonEmpty,
+  'storage.trustedFiles': '可选',
+  'database.host': nonEmpty,
+  'database.port': nonEmpty,
+  'database.name': nonEmpty,
+  'database.sslMode': '可选', // 用 disable 关闭，空字符串无效。
+  'database.runtimeUser': nonEmpty,
+  'database.runtimePasswordFile': nonEmpty,
+  'database.schemaUser': nonEmpty,
+  'database.schemaPasswordFile': nonEmpty,
+  'security.kekFile': nonEmpty,
+  'mail.smtpFile': '可选',
+  'arena.configFile': '可选'
+}
+const names = Object.keys(requirements).sort()
+assert.deepEqual(fields.map(([name]) => name).sort(), names, 'JSON 示例与必填规则的字段不一致')
+
+function tableRows(header, count) {
+  const tables = reference.split(/\n{2,}/).filter(block => block.startsWith(header + '\n'))
+  assert.equal(tables.length, count, `表头或表格数量不符 ${header}`)
+  const width = header.split('|').length - 2
+  return tables.flatMap(block => {
+    const [, separator, ...rows] = block.trimEnd().split('\n')
+    assert.equal(separator, '| --- '.repeat(width) + '|', `表格分隔行不符 ${header}`)
+    assert.ok(rows.length, `字段表为空 ${header}`)
+    return rows
+  })
+}
+
 const table = new Map()
-for (const line of reference.split('\n')) {
-  const row = line.match(/^\| `([a-z][\w.]*)` \| (字符串数组|字符串|布尔值|整数) \| `([^`]+)` \| `([A-Z0-9_]+)` \| .+ \|$/)
-  if (!row) continue
-  const [, name, type] = row
+for (const line of tableRows('| 字段 | 类型 | 是否必填 | JSON 默认值 | 环境变量 | 用途与约束 |', 6)) {
+  const row = line.match(/^\| `([a-z][\w.]*)` \| (字符串数组|字符串|布尔值|整数) \| ([^|]+) \| (无|`[^`]+`) \| `[A-Z0-9_]+` \| [^|]+ \|$/)
+  assert.ok(row, `配置字段行格式不符 ${line}`)
+  const [, name, type, requirement, defaultValue] = row
   assert.ok(!table.has(name), `配置字段重复 ${name}`)
+  assert.equal(requirement, requirements[name], `是否必填标注不符 ${name}`)
+  assert.equal(defaultValue === '无', requirement === '必填', `默认值与必填标注不符 ${name}`)
   table.set(name, type)
 }
-assert.deepEqual([...table.keys()].sort(), fields.map(([name]) => name).sort(), '配置字段缺失或多余')
+assert.deepEqual([...table.keys()].sort(), names, '配置字段缺失或多余')
 for (const [name, value] of fields) {
   const type = Array.isArray(value) && value.every(item => typeof item === 'string') ? '字符串数组'
     : Number.isInteger(value) ? '整数' : { string: '字符串', boolean: '布尔值' }[typeof value]
   assert.equal(table.get(name), type, `配置类型不符 ${name}`)
 }
+
+const hostVariables = tableRows('| 变量 | 是否必填 | 默认值 | 作用 |', 1).map(line => {
+  const row = line.match(/^\| `([A-Z0-9_]+)` \| 可选 \| [^|]+ \| [^|]+ \|$/)
+  assert.ok(row, `Compose 宿主机参数应标为可选 ${line}`)
+  return row[1]
+})
+assert.deepEqual(hostVariables.sort(), [
+  'COMPOSE_PROJECT_NAME', 'PGDATABASE', 'TIDE_BIND_HOST', 'TIDE_HTTPS_PORT', 'TIDE_ORIGIN'
+], 'Compose 宿主机参数缺失、重复或多余')
 
 // 独立构建只需要文档源码。主仓的两个输入就绪时，额外校验配置和每个服务的镜像。
 if (['../config.example.json', '../docker-compose.yml'].every(file => existsSync(resolve(site, file)))) {
@@ -63,7 +110,7 @@ for (const file of pages) {
     }
   }
 }
-console.log(`已核对 ${pages.length} 个页面和 ${table.size} 个配置字段`)
+console.log(`已核对 ${pages.length} 个页面、${table.size} 个配置字段的类型与必填规则、${hostVariables.length} 个 Compose 宿主机参数`)
 
 // 发布前确认部署路径下的静态页面和本地资源都能直接访问。
 if (process.argv.includes('--built')) {
