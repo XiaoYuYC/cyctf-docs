@@ -57,6 +57,34 @@
 - 正式序号 `sequence` 是十进制字符串，按大整数比较。`pending` 或 `held` 表示尚未完成判定。仅验证的请求不取新序号。
 - SSE 的 `refresh` 提示重新获取快照，`revoked` 表示应清除旧授权状态。事件数量不能用来计算得分。
 
+<a name="writeups"></a>
+
+## 赛后题解与期限 {#writeups}
+
+以下路径相对于 `/api/v1/contests/{contest}`。选手和审核人员的页面操作见[赛后题解](../guide/index.md#writeups)。
+
+| 请求 | 用途 |
+| --- | --- |
+| `GET /writeup-policy` | 读取本场题解规则。省略 `durationSeconds` 表示不限时 |
+| `PUT /writeup-policy` | 持有 `contest.configure` 的人员可在赛前、赛中、暂停期间和赛后修改。用 `GET /settings` 返回的赛事版本填写 `If-Match`，提交完整规则 |
+| `GET /schedule` | 仅当 `state` 为 `ended` 且有 `endedAt` 时开放提交。以实际收卷时刻 `endedAt` 起算 |
+| `GET /writeups` | 参赛者查看本单位各轮题解，审核人员查看已排除回避记录的队列。支持 `limit`（1 至 500）和 `offset` |
+| `POST /files?purpose=writeup` | 用单个 `file` 表单项上传题解附件，取得文件编号 |
+| `POST /writeups` | 提交 `text`、`file` 中的至少一项。首次自主提交省略 `previous`，修订时引用当前题解的编号与版本。保存返回的 `receipt` |
+| `GET /writeups/{writeup}/versions` | 按提交版本倒序查阅回执。审核人员须通过 `POST /writeups/{writeup}/evidence` 调阅指定版本的原文和附件 |
+| `POST /writeups/{writeup}/review` | 标记通过、退回补交或转调查。退回时填写新的 `deadline` |
+| `POST /writeups/{writeup}/service` | 为有通知的题解登记送达证据或重发结果。自主提交且没有通知时无需登记 |
+
+如需圈定核验名单，先通过 `GET /writeup-selection` 读取候选单位、榜单和政策版本，再依次调用 `POST /writeup-selection/preview` 和 `POST /writeup-selection` 预览并确认。可通过 `GET /writeup-selection/{selection}` 核对入选依据和期限。
+
+**时限换算**　按整分钟设置，取值为 60 至 31536000 秒且为 60 的倍数。2 小时 30 分钟对应 `9000`，省略 `durationSeconds` 即清空时限。保存后立即生效。无题解记录时，具备有效资格的单位可在实际收卷后直接提交，限时赛事须早于 `endedAt` 加当前时长所得的截止时刻。
+
+**已有题解**　按返回的 `deadline` 和 `canEdit` 判断能否提交，`deadline` 为 `null` 表示不限时。限时政策下，新入围单位从通知时刻获得完整时长，送达顺延与本场政策截止取较晚者，审核员指定的补交期限优先。清空时限后，所有未办结题解均不限时。核验名单中的 `deadline` 是当时的快照，`currentDeadline` 才是现行期限。
+
+**团队修订**　`submittedBy` 记录首次提交账号。并发首交收到 `409` 或 `412` 时重新读取题解，避免覆盖队友的提交。其他成员（含队长）修改现有题解会收到 `403`。全队可查看历史版本和附件。
+
+**附件校验**　仅支持 PDF（`.pdf`）、Word（`.doc`、`.docx`）、Markdown（`.md`、`.markdown`），单文件上限 50 MB。浏览器检查文件后缀，服务端同时核对后缀和文件头、文档目录结构或 UTF-8 文本特征。格式不符返回 `422`。上传文件后仍须提交题解。
+
 ## 核心命令
 
 源码构建后从平台源码仓库根目录使用 `bin/core`。根目录核心镜像的入口为 `/core`。配置选择和数据库角色见[配置参考](../config/config-json.md)。

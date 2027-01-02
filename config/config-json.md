@@ -4,9 +4,11 @@
 
 邮件、附件外链、动态题靶机共 28 个字段由平台管理员在 **办赛后台 → 认证与策略** 管理。和[人机验证](./captcha.md)一样，它们保存在 PostgreSQL，保存后即时生效，无需重建容器。见[后台运行设置](#runtime-settings)。
 
-::: warning 从旧版本升级
-在旧驱动仍可用时先回收所有实例和排队请求。确认具备可恢复备份、原 KEK、管理员复核方式和安全保管的服务凭据。迁移 `032` 只创建空设置，不导入旧文件。请在启动新版核心前从 JSON 删除 `mail`、`storage.trustedFiles` 和 `arena`，即使是空值也不能保留。自定义 Docker 接口改用顶层 `dockerSocket`。按[升级步骤](../ops/production.md)迁移数据库，再到后台重新录入并验证。
+::: warning 尚未执行迁移 032 的站点
+在旧驱动仍可用时先回收所有实例和排队请求。确认具备可恢复备份、原 KEK、管理员复核方式和安全保管的服务凭据。迁移 `032` 只创建空设置，不导入旧文件。请在启动新版核心前从 JSON 删除 `mail`、`storage.trustedFiles` 和 `arena`，即使是空值也不能保留。自定义 Docker 接口改用顶层 `dockerSocket`。按[升级步骤](../ops/production.md#database-upgrade)迁移数据库，再到后台重新录入并验证。
 :::
+
+已执行 `032` 的站点升级到 `033` 无需修改 `config.json`。[赛后题解时限](../guide/index.md#writeups)由主办方在各场赛事中设置。
 
 ## 挂载与加载顺序
 

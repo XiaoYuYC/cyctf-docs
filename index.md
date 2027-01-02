@@ -5,7 +5,7 @@ titleTemplate: 创宇 CTF 文档
 hero:
   name: 创宇 CTF
   text: 自托管在线解题赛平台
-  tagline: 用一套服务管理报名、出题、判分和封榜。先在本机完成一场演练，再为自己的比赛配置站点与独立靶机。
+  tagline: 用一套服务管理报名、出题、判分、封榜和赛后题解审核。先在本机完成一场演练，再为自己的比赛配置站点与独立靶机。
   image:
     src: /platform.svg
     alt: 主站与两个隔离的题目节点
@@ -18,7 +18,7 @@ hero:
       link: /config/config-json
 features:
   - title: 个人与团队赛事
-    details: 支持个人赛和团队赛。统一按岗位授权，按参赛单位管理报名、成绩和环境配额。
+    details: 按参赛单位管理报名、成绩和环境配额。实际收卷后可直接提交题解，团队共交一份，仅原提交账号可修改。
     link: /guide/
     linkText: 了解赛制与架构
   - title: 提交与计分

@@ -6,7 +6,7 @@
 
 从已获授权的平台源码仓库根目录下载 `docker-compose.yml`，或向部署负责人索取该文件，放入一个独立的空目录。使用固定版本的镜像时，请选择对应标签或提交中的编排文件。
 
-无需克隆仓库、编写 `.env`、复制 `config.json`、运行脚本或手工创建目录。请选择支持 Linux 文件属主和权限的本地文件系统，限制其他用户访问部署目录。已有站点请先阅读[备份与迁移](../ops/backup-recovery.md#compose-data)，避免在空目录中启动新库。
+无需克隆仓库、编写 `.env`、复制 `config.json`、运行脚本或手工创建目录。请选择支持 Linux 文件属主和权限的本地文件系统，限制其他用户访问部署目录。已有站点请先阅读[停机备份](../ops/backup-recovery.md#compose-data)和[数据库升级步骤](../ops/production.md#database-upgrade)，避免在空目录中启动新库。
 
 ## 2. 启动服务
 
@@ -65,7 +65,8 @@ PGDATABASE=tide_exercise
 
 - 单机 Docker 须在部署层授权核心访问 Engine。独立 Kubernetes 可先在后台导出并审阅隔离清单，再录入 CA 与令牌，核对连通性和容量。
 - 如需覆盖基础设施参数，参考[精简版和完整版示例](../config/config-json.md)。在部署目录创建 `config.json`，让 `65531:65532` 可读，建议权限 `0400`。取消 `core.volumes` 中 `./config.json:/etc/cyctf/config.json:ro` 的注释，保留数据目录挂载后执行 `docker compose up -d --force-recreate core edge`。
-- 从旧站升级时先回收未释放实例并备份。迁移 `032` 不会自动导入旧文件。删除旧 JSON 的 `mail`、`storage.trustedFiles`、`arena`，保留原库名与 KEK，再按[数据库升级说明](../ops/production.md)执行迁移并在后台重新设置。
+- 新建赛事默认赛后不限时。可在「赛事设置 → 题解政策」按小时和分钟设限，实际收卷后开放[题解提交与核验](./index.md#writeups)。
+- 已有站点停机备份后按[数据库升级步骤](../ops/production.md#database-upgrade)迁移至 `033`，已有赛事保留原时限。尚未执行 `032` 的站点须先回收未释放实例并准备迁移旧配置。已执行 `032` 的站点无需重新录入运行设置。
 
 ## 4. 可选的演示赛
 
