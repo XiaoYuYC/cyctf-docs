@@ -61,7 +61,7 @@ PGDATABASE=tide_exercise
 
 ### 后台设置和升级
 
-镜像内置 `{}`，默认不需要配置文件。用平台管理员登录 **办赛后台 → 认证与策略** 后，按需开启[出站邮件](../config/secrets-and-tls.md#smtp)、[附件可信外链](../config/config-json.md#runtime-settings)或[动态题靶机](../config/arena.md)。保存前需要本人复核，生效无需重启。
+镜像内置 `{}`，默认不需要配置文件。用平台管理员登录 **办赛后台 → 认证与策略** 后，按需开启[出站邮件](../config/secrets-and-tls.md#smtp)、[附件可信外链](../config/config-json.md#runtime-settings)或[动态题靶机](../config/arena.md)。首次配置出站邮件时，输入管理员本人的登录密码即可保存，无需邮箱验证码。保存后即时生效，无需重启。
 
 - 单机 Docker 须在部署层授权核心访问 Engine。独立 Kubernetes 可先在后台导出并审阅隔离清单，再录入 CA 与令牌，核对连通性和容量。
 - 如需覆盖基础设施参数，参考[精简版和完整版示例](../config/config-json.md)。在部署目录创建 `config.json`，让 `65531:65532` 可读，建议权限 `0400`。取消 `core.volumes` 中 `./config.json:/etc/cyctf/config.json:ro` 的注释，保留数据目录挂载后执行 `docker compose up -d --force-recreate core edge`。

@@ -19,6 +19,8 @@
 
 平台管理员可以在[认证与策略](../config/config-json.md#runtime-settings)中操作以下接口。写入与试投、预检、导出都要求本人复核和 `If-Match` 平台版本。`412` 时重新读取设置再确认。
 
+登录会话的 `smtpConfigured` 表示已配置外部 SMTP 账号，不保证投递成功。`PUT /platform/mail-settings` 始终用本人登录密码复核。其他操作（包括试投）在 `smtpConfigured=false` 时使用密码，配置账号后按 `policy` 执行。保存后重新读取 `GET /sessions/current`，切换本机邮箱和外部 SMTP 时须重新取得复核凭据。
+
 | 资源 | 用途 |
 | --- | --- |
 | `GET / PUT /platform/mail-settings` | 读取或保存账号列表，只返回 `hasPassword` |
